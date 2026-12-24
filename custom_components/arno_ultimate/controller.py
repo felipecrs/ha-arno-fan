@@ -1,0 +1,384 @@
+"""The state of one fan, and the presses that change it.
+
+The remote only has toggles and steps, and the fan reports nothing back. The
+integration keeps what the fan should be doing and sends the presses that take
+it there, one at a time and no faster than the fan accepts them.
+"""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+import time
+
+from rf_protocols import RadioFrequencyCommand
+
+from homeassistant.components.fan import DIRECTION_FORWARD, DIRECTION_REVERSE
+from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
+from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_ON, STATE_OFF, STATE_ON
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+
+from .command import ArnoUltimateButton, ArnoUltimateCommand
+from .const import DOMAIN, SPEED_COUNT
+
+# Seconds the fan needs before it takes the next press
+POWER_ON_DELAY = 1
+COMMAND_DELAY = 1
+TURN_ON_DELAY = 3
+# After the fan is turned off it still takes presses for a while, then none
+STOP_GRACE = 8
+STOP_BLOCK = 17
+DIRECTION_BLOCK = 25
+
+# How long to wait for the power switch to report it is on
+POWER_TIMEOUT = 10
+# A switch unavailable for this long counts as a power cut
+UNAVAILABLE_GRACE = 3
+# A receiver hears our own presses too
+ECHO_WINDOW = 2
+# Signals closer than this are one press of the remote
+REPEAT_WINDOW = 1
+
+type SendCommand = Callable[[RadioFrequencyCommand], Awaitable[None]]
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+async def _sleep(delay: float) -> None:
+    await asyncio.sleep(delay)
+
+
+class ArnoUltimateController:
+    """Keep the state of a fan and serialize what is sent to it."""
+
+    def __init__(
+        self, hass: HomeAssistant, *, remote_id: int, power_switch: str | None
+    ) -> None:
+        """Initialize the controller."""
+        self.hass = hass
+        self.remote_id = remote_id
+        self.power_switch = power_switch
+
+        # None while the power switch hasn't reported a state yet
+        self.powered: bool | None = None if power_switch else True
+        self.light_on = False
+        self.fan_on = False
+        self.level = SPEED_COUNT
+        self.direction = DIRECTION_FORWARD
+
+        self._lock = asyncio.Lock()
+        self._ready_at = 0.0
+        self._blocked_from = 0.0
+        self._blocked_until = 0.0
+        self._sent_at: dict[ArnoUltimateButton, float] = {}
+        self._heard_at: dict[ArnoUltimateButton, float] = {}
+        # Restored state is stale once the power switch changed something
+        self._restorable = True
+        self._powered_event = asyncio.Event()
+        self._cancel_unavailable: CALLBACK_TYPE | None = None
+        self._listeners: list[CALLBACK_TYPE] = []
+
+    @callback
+    def async_start(self) -> CALLBACK_TYPE:
+        """Follow the power switch. Return a callback that stops doing so."""
+        if self.power_switch is None:
+            return lambda: None
+
+        if self.hass.states.is_state(self.power_switch, STATE_OFF):
+            self._async_unpowered()
+        elif self.hass.states.is_state(self.power_switch, STATE_ON):
+            self.powered = True
+        unsubscribe = async_track_state_change_event(
+            self.hass, [self.power_switch], self._async_switch_changed
+        )
+
+        @callback
+        def stop() -> None:
+            unsubscribe()
+            self._async_cancel_unavailable()
+
+        return stop
+
+    @callback
+    def async_add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:
+        """Call a listener when the state changes."""
+        self._listeners.append(listener)
+
+        @callback
+        def remove() -> None:
+            self._listeners.remove(listener)
+
+        return remove
+
+    @callback
+    def _async_notify(self) -> None:
+        for listener in self._listeners:
+            listener()
+
+    @callback
+    def async_restore_light(self, *, is_on: bool) -> None:
+        """Restore the state of the light from before a restart."""
+        if self._restorable:
+            self.light_on = is_on
+
+    @callback
+    def async_restore_fan(self, *, is_on: bool, level: int, direction: str) -> None:
+        """Restore the state of the fan from before a restart."""
+        if self._restorable:
+            self.fan_on = is_on
+            self.level = level
+            self.direction = direction
+
+    # Power switch
+
+    @callback
+    def _async_switch_changed(self, event: Event[EventStateChangedData]) -> None:
+        new_state = event.data["new_state"]
+        match new_state.state if new_state else None:
+            case "on":
+                self._async_cancel_unavailable()
+                self._async_powered()
+            case "off":
+                self._async_cancel_unavailable()
+                self._async_unpowered()
+            # Only a switch that was on can cut the power: it is also
+            # unavailable while Home Assistant starts
+            case _ if self.powered and not self._cancel_unavailable:
+                self._cancel_unavailable = async_call_later(
+                    self.hass, UNAVAILABLE_GRACE, self._async_unavailable_timeout
+                )
+        self._async_notify()
+
+    @callback
+    def _async_unavailable_timeout(self, _: object) -> None:
+        self._cancel_unavailable = None
+        self._async_unpowered()
+        self._async_notify()
+
+    @callback
+    def _async_cancel_unavailable(self) -> None:
+        if self._cancel_unavailable:
+            self._cancel_unavailable()
+            self._cancel_unavailable = None
+
+    @callback
+    def _async_powered(self) -> None:
+        if self.powered is False:
+            # The fan comes on with the light lit and the motor stopped
+            self.light_on = True
+            self._ready_at = _now() + POWER_ON_DELAY
+        self.powered = True
+        self._powered_event.set()
+
+    @callback
+    def _async_unpowered(self) -> None:
+        self.powered = False
+        self.light_on = False
+        self.fan_on = False
+        self.level = SPEED_COUNT
+        self.direction = DIRECTION_FORWARD
+        self._restorable = False
+        self._blocked_from = self._blocked_until = 0.0
+        self._powered_event.clear()
+
+    async def _async_power_on(self, context: Context | None) -> bool:
+        """Turn the power switch on. Return whether that powered the fan up."""
+        if self.power_switch is None or self.hass.states.is_state(
+            self.power_switch, STATE_ON
+        ):
+            return False
+        was_off = self.powered is False
+        self._powered_event.clear()
+        await self.hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: self.power_switch},
+            blocking=True,
+            context=context,
+        )
+        try:
+            async with asyncio.timeout(POWER_TIMEOUT):
+                await self._powered_event.wait()
+        except TimeoutError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="power_switch_not_on",
+                translation_placeholders={"entity_id": self.power_switch},
+            ) from err
+        return was_off
+
+    # Sending
+
+    async def _async_wait_ready(self) -> None:
+        while True:
+            now = _now()
+            until = self._ready_at
+            if self._blocked_from <= now < self._blocked_until:
+                until = max(until, self._blocked_until)
+            if now >= until:
+                return
+            await _sleep(until - now)
+
+    async def _async_press(
+        self,
+        button: ArnoUltimateButton,
+        send: SendCommand,
+        needed: Callable[[], bool],
+    ) -> bool:
+        """Send a press once the fan takes it. Return whether it was sent.
+
+        Every button toggles or steps, and the remote can change the state during
+        the wait, so whether the press is still needed is checked after it.
+        """
+        if not needed():
+            return False
+        await self._async_wait_ready()
+        if self.powered is False or not needed():
+            return False
+        self._sent_at[button] = _now()
+        await send(ArnoUltimateCommand(remote_id=self.remote_id, button=button))
+        now = _now()
+        self._sent_at[button] = now
+        turning_on = button is ArnoUltimateButton.POWER and not self.fan_on
+        self._ready_at = now + (TURN_ON_DELAY if turning_on else COMMAND_DELAY)
+        return True
+
+    @callback
+    def _async_block(self, delay: float, duration: float) -> None:
+        now = _now()
+        start = now + delay
+        end = start + duration
+        if now < self._blocked_until:
+            start = min(start, self._blocked_from)
+            end = max(end, self._blocked_until)
+        self._blocked_from, self._blocked_until = start, end
+
+    # What the entities ask for
+
+    async def async_turn_light_on(
+        self, send: SendCommand, context: Context | None
+    ) -> None:
+        """Turn the light on."""
+        async with self._lock:
+            # Powering the fan up lights it
+            if not await self._async_power_on(context):
+                await self._async_set_light(send, on=True)
+
+    async def async_turn_light_off(self, send: SendCommand) -> None:
+        """Turn the light off."""
+        async with self._lock:
+            await self._async_set_light(send, on=False)
+
+    async def async_turn_fan_on(
+        self, send: SendCommand, context: Context | None, level: int | None = None
+    ) -> None:
+        """Turn the fan on, at a speed level if one is given."""
+        async with self._lock:
+            if not await self._async_ensure_fan_on(send, context) or level is None:
+                return
+            while self.fan_on and self.level != level:
+                await self._async_step_speed(level, send)
+
+    async def async_turn_fan_off(self, send: SendCommand) -> None:
+        """Turn the fan off."""
+        async with self._lock:
+            if await self._async_press(
+                ArnoUltimateButton.POWER, send, lambda: self.fan_on
+            ):
+                self.fan_on = False
+                self._async_block(STOP_GRACE, STOP_BLOCK)
+                self._async_notify()
+
+    async def async_set_direction(
+        self, direction: str, send: SendCommand, context: Context | None
+    ) -> None:
+        """Set the direction, turning the fan on first."""
+        async with self._lock:
+            if await self._async_ensure_fan_on(
+                send, context
+            ) and await self._async_press(
+                ArnoUltimateButton.DIRECTION,
+                send,
+                lambda: self.fan_on and self.direction != direction,
+            ):
+                self.direction = direction
+                self._async_block(0, DIRECTION_BLOCK)
+                self._async_notify()
+
+    async def _async_step_speed(self, level: int, send: SendCommand) -> None:
+        step = 1 if level > self.level else -1
+        button = (
+            ArnoUltimateButton.INCREASE if step > 0 else ArnoUltimateButton.DECREASE
+        )
+        if await self._async_press(
+            button, send, lambda: self.fan_on and (level - self.level) * step > 0
+        ):
+            self.level += step
+            self._async_notify()
+
+    async def _async_set_light(self, send: SendCommand, *, on: bool) -> None:
+        if await self._async_press(
+            ArnoUltimateButton.LIGHT, send, lambda: self.light_on != on
+        ):
+            self.light_on = on
+            self._async_notify()
+
+    async def _async_ensure_fan_on(
+        self, send: SendCommand, context: Context | None
+    ) -> bool:
+        if await self._async_power_on(context):
+            # Only the fan was asked for
+            await self._async_set_light(send, on=False)
+        if await self._async_press(
+            ArnoUltimateButton.POWER, send, lambda: not self.fan_on
+        ):
+            self.fan_on = True
+            self._async_notify()
+        return self.fan_on
+
+    # What the remote did
+
+    @callback
+    def async_handle_press(self, button: ArnoUltimateButton) -> bool:
+        """Follow a press of the remote. Return False if it wasn't one."""
+        now = _now()
+        if now - self._sent_at.get(button, -ECHO_WINDOW) < ECHO_WINDOW:
+            return False
+        heard_at = self._heard_at.get(button, -REPEAT_WINDOW)
+        self._heard_at[button] = now
+        if now - heard_at < REPEAT_WINDOW:
+            return False
+        if self.powered is False:
+            return True
+
+        match button:
+            case ArnoUltimateButton.LIGHT:
+                self.light_on = not self.light_on
+            case ArnoUltimateButton.POWER:
+                self.fan_on = not self.fan_on
+                if self.fan_on:
+                    self._ready_at = max(self._ready_at, now + TURN_ON_DELAY)
+                else:
+                    self._async_block(STOP_GRACE, STOP_BLOCK)
+            case ArnoUltimateButton.INCREASE if self.fan_on:
+                self.level = min(SPEED_COUNT, self.level + 1)
+            case ArnoUltimateButton.DECREASE if self.fan_on:
+                self.level = max(1, self.level - 1)
+            case ArnoUltimateButton.DIRECTION if self.fan_on:
+                self.direction = (
+                    DIRECTION_REVERSE
+                    if self.direction == DIRECTION_FORWARD
+                    else DIRECTION_FORWARD
+                )
+                self._async_block(0, DIRECTION_BLOCK)
+        self._async_notify()
+        return True

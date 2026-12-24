@@ -1,70 +1,64 @@
-"""Light platform for Arno Ultimate integration."""
+"""Light platform for the Arno Ultimate integration."""
 
-import logging
+from typing import Any, override
 
 from homeassistant.components.light import ColorMode, LightEntity
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData
 
-from .const import DOMAIN
-from .coordinator import ArnoUltimateDevice
+from . import ArnoUltimateConfigEntry
+from .entity import ArnoUltimateEntity
 
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 0
 
 
-async def async_setup_platform(
+async def async_setup_entry(
     hass: HomeAssistant,
-    config: ConfigType,
-    async_add_entities: AddEntitiesCallback,
-    discovery_info: DiscoveryInfoType | None = None,
+    config_entry: ArnoUltimateConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up Arno Ultimate light entities via discovery."""
-    if discovery_info is None:
-        return
-
-    name = discovery_info["name"]
-    unique_id = discovery_info.get("unique_id")
-    device: ArnoUltimateDevice = hass.data[DOMAIN][name]
-
-    light_unique_id = f"{unique_id}_light" if unique_id else None
-    async_add_entities([ArnoUltimateLight(device, name, light_unique_id)])
+    """Set up the light."""
+    async_add_entities([ArnoUltimateLight(config_entry)])
 
 
-class ArnoUltimateLight(LightEntity):
-    """Light entity for the built-in light of an Arno Ultimate ceiling fan."""
+class ArnoUltimateLight(ArnoUltimateEntity, LightEntity):
+    """The light of the fan."""
 
-    _attr_should_poll = False
     _attr_color_mode = ColorMode.ONOFF
     _attr_supported_color_modes = {ColorMode.ONOFF}
+    _attr_translation_key = "light"
 
-    def __init__(
-        self,
-        device: ArnoUltimateDevice,
-        name: str,
-        unique_id: str | None,
-    ) -> None:
-        self._device = device
-        self._attr_name = name
-        self._attr_unique_id = unique_id
+    def __init__(self, entry: ArnoUltimateConfigEntry) -> None:
+        """Initialize the light."""
+        super().__init__(entry)
+        self._attr_unique_id = entry.entry_id
 
     @property
+    @override
     def is_on(self) -> bool:
-        return self._device.light_is_on
+        """Return whether the light is on."""
+        return self._controller.light_on
 
     @property
-    def available(self) -> bool:
-        return self._device.available
+    @override
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        """Return the state to restore, kept even while unavailable."""
+        return RestoredExtraData({"is_on": self._controller.light_on})
 
+    @override
     async def async_added_to_hass(self) -> None:
-        self._device.register_listener(self._on_device_update)
+        """Restore the last state."""
+        await super().async_added_to_hass()
+        if data := await self.async_get_last_extra_data():
+            self._controller.async_restore_light(**data.as_dict())
 
-    @callback
-    def _on_device_update(self) -> None:
-        self.async_write_ha_state()
+    @override
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Turn the light on."""
+        await self._controller.async_turn_light_on(self._send_command, self._context)
 
-    async def async_turn_on(self, **kwargs) -> None:
-        await self._device.async_turn_on_light()
-
-    async def async_turn_off(self, **kwargs) -> None:
-        await self._device.async_turn_off_light()
+    @override
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Turn the light off."""
+        await self._controller.async_turn_light_off(self._send_command)

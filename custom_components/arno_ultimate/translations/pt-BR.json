@@ -1,0 +1,104 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "O dispositivo já está configurado",
+      "no_compatible_transmitters": "Nenhum transmissor de radiofrequência compatível foi encontrado. Este ventilador precisa de {frequency} com modulação {modulation}.",
+      "no_transmitters": "Nenhum transmissor de radiofrequência está disponível. Configure um primeiro, como um Broadlink RM4 Pro ou um proxy RF com ESPHome.",
+      "reconfigure_successful": "A reconfiguração foi concluída"
+    },
+    "error": {
+      "invalid_remote_id": "Digite o ID com dois dígitos hexadecimais, como EF."
+    },
+    "progress": {
+      "learn": "Aguardando um toque no controle remoto..."
+    },
+    "step": {
+      "learn": {
+        "description": "Verifique se o receptor está escutando (no BroadSniff, ligue o interruptor de captura RF) e aperte qualquer botão do controle perto dele.",
+        "title": "Aprender o ID do controle"
+      },
+      "learn_failed": {
+        "description": "Nenhum sinal do controle chegou. Verifique se o receptor está escutando e tente de novo.",
+        "menu_options": {
+          "learn": "Tentar de novo",
+          "retry": "Voltar"
+        },
+        "title": "Sem sinal do controle"
+      },
+      "reconfigure": {
+        "data": {
+          "power_switch": "Interruptor de energia",
+          "receiver": "Receptor de radiofrequência",
+          "remote_id": "ID do controle",
+          "transmitter": "Transmissor de radiofrequência"
+        },
+        "data_description": {
+          "power_switch": "Um interruptor que corta toda a energia do ventilador.",
+          "receiver": "Um receptor que escuta o controle do ventilador, para que o Home Assistant acompanhe os toques.",
+          "remote_id": "O primeiro byte que o controle envia, em hexadecimal. O controle do Ultimate Eco Energy usa 0xEF.",
+          "transmitter": "O transmissor que envia os comandos ao ventilador."
+        },
+        "description": "Ao enviar, o Home Assistant alterna a luz do ventilador duas vezes para verificar se funciona."
+      },
+      "test": {
+        "description": "O Home Assistant alternou a luz do ventilador duas vezes usando o ID de controle {remote_id}. A luz reagiu? Se não, tente de novo ou aprenda o ID do seu controle com um receptor.",
+        "menu_options": {
+          "finish": "Concluir",
+          "learn": "Aprender o ID do controle",
+          "retry": "Tentar de novo"
+        },
+        "title": "Verifique a luz"
+      },
+      "test_failed": {
+        "description": "Não foi possível enviar o comando. Verifique se o transmissor e o interruptor de energia estão online e tente de novo.",
+        "menu_options": {
+          "retry": "Tentar de novo"
+        },
+        "title": "O teste falhou"
+      },
+      "user": {
+        "data": {
+          "power_switch": "Interruptor de energia",
+          "receiver": "Receptor de radiofrequência",
+          "remote_id": "ID do controle",
+          "transmitter": "Transmissor de radiofrequência"
+        },
+        "data_description": {
+          "power_switch": "Um interruptor que corta toda a energia do ventilador.",
+          "receiver": "Um receptor que escuta o controle do ventilador, para que o Home Assistant acompanhe os toques.",
+          "remote_id": "O primeiro byte que o controle envia, em hexadecimal. O controle do Ultimate Eco Energy usa 0xEF.",
+          "transmitter": "O transmissor que envia os comandos ao ventilador."
+        },
+        "description": "Ao enviar, o Home Assistant alterna a luz do ventilador duas vezes para verificar se funciona. Se o interruptor de energia estiver desligado, ele é ligado primeiro."
+      }
+    }
+  },
+  "entity": {
+    "event": {
+      "remote": {
+        "name": "Controle remoto",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "decrease": "Diminuir velocidade",
+              "direction": "Sentido",
+              "increase": "Aumentar velocidade",
+              "light": "Luz",
+              "power": "Liga/desliga"
+            }
+          }
+        }
+      }
+    },
+    "light": {
+      "light": {
+        "name": "Luz"
+      }
+    }
+  },
+  "exceptions": {
+    "power_switch_not_on": {
+      "message": "O interruptor de energia {entity_id} não ligou."
+    }
+  }
+}

@@ -1,0 +1,398 @@
+"""Test the fan and the light."""
+
+from collections.abc import Callable
+import itertools
+from typing import Any
+
+from freezegun.api import FrozenDateTimeFactory
+import pytest
+from pytest_homeassistant.common import (
+    async_fire_time_changed,
+    mock_restore_cache_with_extra_data,
+)
+from pytest_homeassistant.components.radio_frequency.common import (
+    MockRadioFrequencyEntity,
+)
+
+from custom_components.arno_ultimate.command import ArnoUltimateButton as Button
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant, ServiceCall, State
+from homeassistant.exceptions import HomeAssistantError
+
+from .conftest import FAN, LIGHT, SWITCH, FakeClock, Transmitter
+
+pytestmark = pytest.mark.usefixtures("init_radio_frequency")
+
+
+async def call(hass: HomeAssistant, entity_id: str, service: str, **data: Any) -> None:
+    """Call a service of the fan or the light."""
+    await hass.services.async_call(
+        entity_id.partition(".")[0],
+        service,
+        {"entity_id": entity_id, **data},
+        blocking=True,
+    )
+
+
+def attributes(hass: HomeAssistant) -> dict[str, Any]:
+    """Return the attributes of the fan."""
+    state = hass.states.get(FAN)
+    assert state is not None
+    return dict(state.attributes)
+
+
+def assert_states(hass: HomeAssistant, fan: str, light: str) -> None:
+    """Assert the state of the fan and the light."""
+    fan_state = hass.states.get(FAN)
+    light_state = hass.states.get(LIGHT)
+    assert fan_state is not None
+    assert light_state is not None
+    assert (fan_state.state, light_state.state) == (fan, light)
+
+
+async def test_light(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+) -> None:
+    """Test that the light is toggled only when needed."""
+    await setup_integration()
+    assert_states(hass, STATE_OFF, STATE_OFF)
+
+    await call(hass, LIGHT, "turn_on")
+    await call(hass, LIGHT, "turn_on")
+    assert_states(hass, STATE_OFF, STATE_ON)
+    assert transmitter.buttons == [Button.LIGHT]
+
+    await call(hass, LIGHT, "turn_off")
+    await call(hass, LIGHT, "turn_off")
+    assert_states(hass, STATE_OFF, STATE_OFF)
+    assert transmitter.buttons == [Button.LIGHT, Button.LIGHT]
+    # A second between presses
+    assert transmitter.presses[1][0] - transmitter.presses[0][0] == 1
+
+
+@pytest.mark.parametrize(
+    ("percentage", "level", "expected"),
+    [
+        pytest.param(1, 1, 16, id="lowest"),
+        pytest.param(17, 1, 16, id="slider_step_1"),
+        pytest.param(33, 2, 33, id="slider_step_2"),
+        pytest.param(35, 3, 50, id="rounds_up"),
+        pytest.param(50, 3, 50, id="half"),
+        pytest.param(67, 4, 66, id="slider_step_4"),
+        pytest.param(83, 5, 83, id="slider_step_5"),
+        pytest.param(100, 6, 100, id="full"),
+    ],
+)
+async def test_set_percentage(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    percentage: int,
+    level: int,
+    expected: int,
+) -> None:
+    """Test that the speed is reached in steps, from full speed."""
+    await setup_integration()
+
+    await call(hass, FAN, "set_percentage", percentage=percentage)
+
+    assert transmitter.buttons == [Button.POWER] + [Button.DECREASE] * (6 - level)
+    assert attributes(hass)["percentage"] == expected
+    if level < 6:
+        # Three seconds after turning the fan on, then one between steps
+        times = [time for time, _ in transmitter.presses]
+        assert times[1] - times[0] == 3
+        assert {b - a for a, b in itertools.pairwise(times[1:])} <= {1}
+
+
+async def test_speed_steps(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+) -> None:
+    """Test increase and decrease, and that the speed is kept while off."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on", percentage=50)
+    transmitter.clear()
+
+    await call(hass, FAN, "increase_speed")
+    await call(hass, FAN, "decrease_speed")
+    await call(hass, FAN, "decrease_speed")
+    assert transmitter.buttons == [Button.INCREASE, Button.DECREASE, Button.DECREASE]
+    assert attributes(hass)["percentage"] == 33
+
+    await call(hass, FAN, "turn_off")
+    assert attributes(hass)["percentage"] == 33
+    transmitter.clear()
+    await call(hass, FAN, "turn_on")
+    assert transmitter.buttons == [Button.POWER]
+
+
+async def test_zero_percentage_turns_off(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+) -> None:
+    """Test that zero percent turns the fan off."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    transmitter.clear()
+
+    await call(hass, FAN, "set_percentage", percentage=0)
+    await call(hass, FAN, "turn_on", percentage=0)
+
+    assert transmitter.buttons == [Button.POWER]
+    assert_states(hass, STATE_OFF, STATE_OFF)
+
+
+async def test_commands_wait_after_turning_off(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+) -> None:
+    """Test that nothing is sent from 8 to 25 seconds after turning off."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    off_at = transmitter.presses[-1][0]
+
+    # Within the grace period
+    await call(hass, LIGHT, "turn_on")
+    assert transmitter.presses[-1][0] == off_at + 1
+
+    clock.now = off_at + 8
+    await call(hass, LIGHT, "turn_off")
+    assert transmitter.presses[-1][0] == off_at + 25
+
+
+async def test_direction(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+) -> None:
+    """Test that the direction turns the fan on and then blocks commands."""
+    await setup_integration()
+
+    await call(hass, FAN, "set_direction", direction="reverse")
+    assert transmitter.buttons == [Button.POWER, Button.DIRECTION]
+    assert attributes(hass)["direction"] == "reverse"
+    reversed_at = transmitter.presses[-1][0]
+
+    await call(hass, FAN, "set_direction", direction="reverse")
+    await call(hass, LIGHT, "turn_on")
+    assert transmitter.buttons[2:] == [Button.LIGHT]
+    assert transmitter.presses[-1][0] == reversed_at + 25
+
+
+async def test_powering_up(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    switch_calls: list[ServiceCall],
+) -> None:
+    """Test that turning the fan on powers it and turns the light off."""
+    await setup_integration()
+
+    await call(hass, FAN, "turn_on")
+
+    assert len(switch_calls) == 1
+    assert switch_calls[0].data == {"entity_id": SWITCH}
+    assert transmitter.buttons == [Button.LIGHT, Button.POWER]
+    assert_states(hass, STATE_ON, STATE_OFF)
+
+
+async def test_light_powers_up(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    switch_calls: list[ServiceCall],
+) -> None:
+    """Test that the light only needs power, and that the fan leaves it on."""
+    await setup_integration()
+
+    await call(hass, LIGHT, "turn_on")
+    assert len(switch_calls) == 1
+    assert transmitter.buttons == []
+    assert_states(hass, STATE_OFF, STATE_ON)
+
+    await call(hass, FAN, "turn_on")
+    assert transmitter.buttons == [Button.POWER]
+    assert_states(hass, STATE_ON, STATE_ON)
+
+
+async def test_nothing_is_sent_while_unpowered(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    switch_calls: list[ServiceCall],
+) -> None:
+    """Test that turning off an unpowered fan does nothing."""
+    await setup_integration()
+
+    await call(hass, FAN, "turn_off")
+    await call(hass, LIGHT, "turn_off")
+
+    assert switch_calls == []
+    assert transmitter.buttons == []
+
+
+async def test_power_cut_resets_the_state(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+) -> None:
+    """Test that cutting power resets the fan, and restoring it lights it."""
+    await setup_integration()
+    await call(hass, FAN, "set_direction", direction="reverse")
+    await call(hass, FAN, "set_percentage", percentage=50)
+
+    hass.states.async_set(SWITCH, "off")
+    await hass.async_block_till_done()
+    assert_states(hass, STATE_OFF, STATE_OFF)
+    assert attributes(hass)["percentage"] == 100
+    assert attributes(hass)["direction"] == "forward"
+
+    hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
+    assert_states(hass, STATE_OFF, STATE_ON)
+
+
+async def test_brief_unavailability_keeps_the_state(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test that only a longer unavailability counts as a power cut."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+
+    hass.states.async_set(SWITCH, STATE_UNAVAILABLE)
+    await hass.async_block_till_done()
+    assert_states(hass, STATE_UNAVAILABLE, STATE_UNAVAILABLE)
+
+    hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
+    assert_states(hass, STATE_ON, STATE_OFF)
+
+    hass.states.async_set(SWITCH, STATE_UNAVAILABLE)
+    freezer.tick(4)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
+    assert_states(hass, STATE_OFF, STATE_ON)
+
+
+async def test_unavailable_at_startup_keeps_the_state(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test that a switch that isn't connected yet doesn't reset the fan."""
+    mock_restore_cache_with_extra_data(
+        hass,
+        (
+            (
+                State(FAN, STATE_ON),
+                {"is_on": True, "level": 3, "direction": "reverse"},
+            ),
+        ),
+    )
+    hass.states.async_remove(SWITCH)
+    await setup_integration()
+
+    hass.states.async_set(SWITCH, STATE_UNAVAILABLE)
+    freezer.tick(4)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
+
+    assert_states(hass, STATE_ON, STATE_OFF)
+    assert attributes(hass)["percentage"] == 50
+
+
+async def test_power_switch_that_stays_off(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test the error when the power switch doesn't turn on."""
+    monkeypatch.setattr(
+        "custom_components.arno_ultimate.controller.POWER_TIMEOUT", 0.01
+    )
+    await setup_integration()
+
+    async def stay_off(service: ServiceCall) -> None:
+        """Do nothing."""
+
+    hass.services.async_register("switch", "turn_on", stay_off)
+
+    with pytest.raises(HomeAssistantError, match="did not turn on"):
+        await call(hass, FAN, "turn_on")
+    assert transmitter.buttons == []
+
+
+async def test_transmitter_unavailable(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    rf_entity: MockRadioFrequencyEntity,
+) -> None:
+    """Test that the fan and light follow the transmitter."""
+    await setup_integration()
+
+    rf_entity._attr_available = False
+    rf_entity.async_write_ha_state()
+    await hass.async_block_till_done()
+    assert_states(hass, STATE_UNAVAILABLE, STATE_UNAVAILABLE)
+
+    rf_entity._attr_available = True
+    rf_entity.async_write_ha_state()
+    await hass.async_block_till_done()
+    assert_states(hass, STATE_OFF, STATE_OFF)
+
+
+@pytest.mark.parametrize(
+    ("switch_state", "fan_state", "light_state", "percentage"),
+    [
+        pytest.param("on", STATE_ON, STATE_ON, 50, id="powered"),
+        pytest.param("off", STATE_OFF, STATE_OFF, 100, id="unpowered"),
+    ],
+)
+async def test_restore(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_state: str,
+    fan_state: str,
+    light_state: str,
+    percentage: int,
+) -> None:
+    """Test that the state is restored unless the power was cut."""
+    mock_restore_cache_with_extra_data(
+        hass,
+        (
+            (
+                State(FAN, STATE_UNAVAILABLE),
+                {"is_on": True, "level": 3, "direction": "reverse"},
+            ),
+            (State(LIGHT, STATE_UNAVAILABLE), {"is_on": True}),
+        ),
+    )
+    hass.states.async_set(SWITCH, switch_state)
+
+    await setup_integration()
+
+    assert_states(hass, fan_state, light_state)
+    assert attributes(hass)["percentage"] == percentage

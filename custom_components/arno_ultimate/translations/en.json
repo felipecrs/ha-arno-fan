@@ -1,0 +1,104 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Device is already configured",
+      "no_compatible_transmitters": "No compatible radio frequency transmitter was found. This fan needs {frequency} with {modulation} modulation.",
+      "no_transmitters": "No radio frequency transmitters are available. Set one up first, such as a Broadlink RM4 Pro or an ESPHome RF proxy.",
+      "reconfigure_successful": "Reconfiguration was successful"
+    },
+    "error": {
+      "invalid_remote_id": "Enter the ID as two hexadecimal digits, such as EF."
+    },
+    "progress": {
+      "learn": "Waiting for a press of the remote..."
+    },
+    "step": {
+      "learn": {
+        "description": "Make sure the receiver is listening (with BroadSniff, turn on its RF capture switch), then press any button on the remote near it.",
+        "title": "Learn the remote ID"
+      },
+      "learn_failed": {
+        "description": "No signal from the remote arrived. Check that the receiver is listening, then try again.",
+        "menu_options": {
+          "learn": "Try again",
+          "retry": "Go back"
+        },
+        "title": "No signal from the remote"
+      },
+      "reconfigure": {
+        "data": {
+          "power_switch": "Power switch",
+          "receiver": "Radio frequency receiver",
+          "remote_id": "Remote ID",
+          "transmitter": "Radio frequency transmitter"
+        },
+        "data_description": {
+          "power_switch": "A switch that cuts all power to the fan.",
+          "receiver": "A receiver that hears the fan's remote, so presses on it update Home Assistant.",
+          "remote_id": "The first byte the remote sends, in hexadecimal. The Ultimate Eco Energy remote uses 0xEF.",
+          "transmitter": "The transmitter that sends the commands to the fan."
+        },
+        "description": "After you submit, Home Assistant toggles the fan's light twice to check that it works."
+      },
+      "test": {
+        "description": "Home Assistant toggled the fan's light twice, using remote ID {remote_id}. Did the light react? If not, retry, or learn the ID from your remote with a receiver.",
+        "menu_options": {
+          "finish": "Finish",
+          "learn": "Learn the ID from the remote",
+          "retry": "Retry"
+        },
+        "title": "Check the light"
+      },
+      "test_failed": {
+        "description": "Couldn't send the command. Check that the transmitter and the power switch are online, then retry.",
+        "menu_options": {
+          "retry": "Retry"
+        },
+        "title": "Test failed"
+      },
+      "user": {
+        "data": {
+          "power_switch": "Power switch",
+          "receiver": "Radio frequency receiver",
+          "remote_id": "Remote ID",
+          "transmitter": "Radio frequency transmitter"
+        },
+        "data_description": {
+          "power_switch": "A switch that cuts all power to the fan.",
+          "receiver": "A receiver that hears the fan's remote, so presses on it update Home Assistant.",
+          "remote_id": "The first byte the remote sends, in hexadecimal. The Ultimate Eco Energy remote uses 0xEF.",
+          "transmitter": "The transmitter that sends the commands to the fan."
+        },
+        "description": "After you submit, Home Assistant toggles the fan's light twice to check that it works. If the power switch is off, it turns it on first."
+      }
+    }
+  },
+  "entity": {
+    "event": {
+      "remote": {
+        "name": "Remote",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "decrease": "Speed down",
+              "direction": "Direction",
+              "increase": "Speed up",
+              "light": "Light",
+              "power": "Power"
+            }
+          }
+        }
+      }
+    },
+    "light": {
+      "light": {
+        "name": "Light"
+      }
+    }
+  },
+  "exceptions": {
+    "power_switch_not_on": {
+      "message": "The power switch {entity_id} did not turn on."
+    }
+  }
+}

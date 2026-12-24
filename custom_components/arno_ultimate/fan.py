@@ -1,39 +1,44 @@
-"""Fan platform for Arno Ultimate integration."""
+"""Fan platform for the Arno Ultimate integration."""
 
-import logging
+import math
+from typing import Any, override
 
 from homeassistant.components.fan import FanEntity, FanEntityFeature
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData
+from homeassistant.util.percentage import ranged_value_to_percentage
 
-from .const import DOMAIN
-from .coordinator import ArnoUltimateDevice
+from . import ArnoUltimateConfigEntry
+from .const import SPEED_COUNT
+from .entity import ArnoUltimateEntity
 
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 0
 
 
-async def async_setup_platform(
+async def async_setup_entry(
     hass: HomeAssistant,
-    config: ConfigType,
-    async_add_entities: AddEntitiesCallback,
-    discovery_info: DiscoveryInfoType | None = None,
+    config_entry: ArnoUltimateConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up Arno Ultimate fan entities via discovery."""
-    if discovery_info is None:
-        return
-
-    name = discovery_info["name"]
-    unique_id = discovery_info.get("unique_id")
-    device: ArnoUltimateDevice = hass.data[DOMAIN][name]
-
-    async_add_entities([ArnoUltimateFan(device, unique_id)])
+    """Set up the fan."""
+    async_add_entities([ArnoUltimateFan(config_entry)])
 
 
-class ArnoUltimateFan(FanEntity):
-    """Fan entity for an Arno Ultimate ceiling fan."""
+def _level(percentage: int) -> int:
+    """Return the speed level a percentage asks for, rounding up.
 
-    _attr_should_poll = False
+    The frontend's slider sends rounded steps such as 17 and 67, which are a
+    fraction above their level, so one percent over doesn't round up.
+    """
+    return max(1, math.ceil((percentage - 1) * SPEED_COUNT / 100))
+
+
+class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
+    """The motor of the fan."""
+
+    _attr_name = None
+    _attr_speed_count = SPEED_COUNT
     _attr_supported_features = (
         FanEntityFeature.SET_SPEED
         | FanEntityFeature.DIRECTION
@@ -41,56 +46,78 @@ class ArnoUltimateFan(FanEntity):
         | FanEntityFeature.TURN_OFF
     )
 
-    def __init__(self, device: ArnoUltimateDevice, unique_id: str | None) -> None:
-        self._device = device
-        self._attr_name = device.name
-        self._attr_unique_id = unique_id
+    def __init__(self, entry: ArnoUltimateConfigEntry) -> None:
+        """Initialize the fan."""
+        super().__init__(entry)
+        self._attr_unique_id = entry.entry_id
 
     @property
-    def speed_count(self) -> int:
-        return self._device.speed_count
-
-    @property
+    @override
     def is_on(self) -> bool:
-        return self._device.fan_is_on
+        """Return whether the fan is on."""
+        return self._controller.fan_on
 
     @property
-    def percentage(self) -> int | None:
-        if not self._device.fan_is_on:
-            return 0
-        return int(self._device.speed_percentage)
+    @override
+    def percentage(self) -> int:
+        """Return the speed, which the fan keeps while it is off."""
+        return ranged_value_to_percentage((1, SPEED_COUNT), self._controller.level)
 
     @property
-    def current_direction(self) -> str | None:
-        return self._device.direction
+    @override
+    def current_direction(self) -> str:
+        """Return the direction of the fan."""
+        return self._controller.direction
 
     @property
-    def available(self) -> bool:
-        return self._device.available
+    @override
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        """Return the state to restore, kept even while unavailable."""
+        return RestoredExtraData(
+            {
+                "is_on": self._controller.fan_on,
+                "level": self._controller.level,
+                "direction": self._controller.direction,
+            }
+        )
 
+    @override
     async def async_added_to_hass(self) -> None:
-        self._device.register_listener(self._on_device_update)
+        """Restore the last state."""
+        await super().async_added_to_hass()
+        if data := await self.async_get_last_extra_data():
+            self._controller.async_restore_fan(**data.as_dict())
 
-    @callback
-    def _on_device_update(self) -> None:
-        self.async_write_ha_state()
-
+    @override
     async def async_turn_on(
         self,
         percentage: int | None = None,
         preset_mode: str | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
-        if percentage is not None:
-            await self._device.async_set_percentage(percentage)
-        else:
-            await self._device.async_turn_on_fan()
+        """Turn the fan on."""
+        if percentage == 0:
+            await self.async_turn_off()
+            return
+        await self._controller.async_turn_fan_on(
+            self._send_command,
+            self._context,
+            None if percentage is None else _level(percentage),
+        )
 
-    async def async_turn_off(self, **kwargs) -> None:
-        await self._device.async_turn_off_fan()
+    @override
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Turn the fan off."""
+        await self._controller.async_turn_fan_off(self._send_command)
 
+    @override
     async def async_set_percentage(self, percentage: int) -> None:
-        await self._device.async_set_percentage(percentage)
+        """Set the speed, turning the fan on first."""
+        await self.async_turn_on(percentage)
 
+    @override
     async def async_set_direction(self, direction: str) -> None:
-        await self._device.async_set_direction(direction)
+        """Set the direction, turning the fan on first."""
+        await self._controller.async_set_direction(
+            direction, self._send_command, self._context
+        )

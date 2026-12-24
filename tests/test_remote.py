@@ -1,0 +1,222 @@
+"""Test following the physical remote through a receiver."""
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from pytest_homeassistant.components.radio_frequency.common import (
+    MockRadioFrequencyReceiverEntity,
+)
+
+from custom_components.arno_ultimate.command import ArnoUltimateButton as Button
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
+
+from .conftest import FAN, LIGHT, REMOTE, SWITCH, FakeClock, Transmitter, signal
+
+pytestmark = pytest.mark.usefixtures("init_radio_frequency", "with_receiver")
+
+
+class Remote:
+    """A remote whose presses the receiver hears."""
+
+    def __init__(
+        self, receiver: MockRadioFrequencyReceiverEntity, clock: FakeClock
+    ) -> None:
+        """Initialize the remote."""
+        self._receiver = receiver
+        self._clock = clock
+
+    async def press(
+        self, button: Button, *, after: float = 5, remote_id: int = 0xEF
+    ) -> None:
+        """Press a button some seconds after whatever happened last."""
+        self._clock.now += after
+        self._receiver._handle_received_signal(signal(button, remote_id))
+        await self._receiver.hass.async_block_till_done()
+
+
+@pytest.fixture
+def remote(rf_receiver: MockRadioFrequencyReceiverEntity, clock: FakeClock) -> Remote:
+    """Return the remote."""
+    return Remote(rf_receiver, clock)
+
+
+def state(hass: HomeAssistant, entity_id: str) -> Any:
+    """Return a state."""
+    current = hass.states.get(entity_id)
+    assert current is not None
+    return current
+
+
+async def test_presses_update_the_state(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    remote: Remote,
+) -> None:
+    """Test that presses move the state without sending anything."""
+    await setup_integration()
+    assert state(hass, REMOTE).state == STATE_UNKNOWN
+
+    await remote.press(Button.LIGHT)
+    assert state(hass, LIGHT).state == STATE_ON
+    assert state(hass, REMOTE).attributes["event_type"] == "light"
+
+    # Speed and direction only change while the fan is on
+    await remote.press(Button.DECREASE)
+    await remote.press(Button.DIRECTION)
+    assert state(hass, FAN).attributes["percentage"] == 100
+    assert state(hass, FAN).attributes["direction"] == "forward"
+
+    await remote.press(Button.POWER)
+    await remote.press(Button.DECREASE)
+    await remote.press(Button.DECREASE)
+    await remote.press(Button.INCREASE)
+    await remote.press(Button.INCREASE)
+    await remote.press(Button.INCREASE)
+    await remote.press(Button.DECREASE)
+    await remote.press(Button.DIRECTION)
+    fan = state(hass, FAN)
+    assert fan.state == STATE_ON
+    assert fan.attributes["percentage"] == 83
+    assert fan.attributes["direction"] == "reverse"
+
+    await remote.press(Button.DIRECTION)
+    await remote.press(Button.POWER)
+    assert state(hass, FAN).state == STATE_OFF
+    assert state(hass, FAN).attributes["direction"] == "forward"
+    assert transmitter.buttons == []
+
+
+async def test_a_held_button_counts_once(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    remote: Remote,
+) -> None:
+    """Test that signals closer than a second are one press."""
+    await setup_integration()
+
+    await remote.press(Button.LIGHT)
+    await remote.press(Button.LIGHT, after=0.5)
+    await remote.press(Button.LIGHT, after=0.9)
+    assert state(hass, LIGHT).state == STATE_ON
+
+    await remote.press(Button.LIGHT, after=1.1)
+    assert state(hass, LIGHT).state == STATE_OFF
+
+
+async def test_own_presses_are_ignored(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    remote: Remote,
+) -> None:
+    """Test that hearing what was just sent changes nothing."""
+    await setup_integration()
+    await hass.services.async_call(
+        "light", "turn_on", {"entity_id": LIGHT}, blocking=True
+    )
+
+    await remote.press(Button.LIGHT, after=1)
+    assert state(hass, LIGHT).state == STATE_ON
+    assert state(hass, REMOTE).state == STATE_UNKNOWN
+
+    await remote.press(Button.LIGHT)
+    assert state(hass, LIGHT).state == STATE_OFF
+
+
+async def test_turning_off_with_the_remote_blocks_commands(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    remote: Remote,
+    clock: FakeClock,
+) -> None:
+    """Test that the wait also applies after the remote turned the fan off."""
+    await setup_integration()
+    await remote.press(Button.POWER)
+    await remote.press(Button.POWER)
+    off_at = clock.now
+
+    clock.now = off_at + 9
+    await hass.services.async_call(
+        "light", "turn_on", {"entity_id": LIGHT}, blocking=True
+    )
+
+    assert transmitter.presses[-1][0] == off_at + 25
+
+
+async def test_a_press_during_a_wait_is_not_undone(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    remote: Remote,
+    rf_receiver: MockRadioFrequencyReceiverEntity,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that what the remote did while a command waited isn't toggled back."""
+    await setup_integration()
+    await remote.press(Button.POWER)
+    await remote.press(Button.POWER)
+    clock.now += 9
+
+    async def press_while_waiting(delay: float) -> None:
+        rf_receiver._handle_received_signal(signal(Button.LIGHT))
+        await clock.sleep(delay)
+
+    monkeypatch.setattr(
+        "custom_components.arno_ultimate.controller._sleep", press_while_waiting
+    )
+    await hass.services.async_call(
+        "light", "turn_on", {"entity_id": LIGHT}, blocking=True
+    )
+
+    assert state(hass, LIGHT).state == STATE_ON
+    assert transmitter.buttons == []
+
+
+async def test_other_remotes_are_ignored(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    remote: Remote,
+) -> None:
+    """Test that another remote ID does nothing."""
+    await setup_integration()
+
+    await remote.press(Button.LIGHT, remote_id=0x12)
+
+    assert state(hass, LIGHT).state == STATE_OFF
+    assert state(hass, REMOTE).state == STATE_UNKNOWN
+
+
+async def test_press_while_unpowered(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    remote: Remote,
+) -> None:
+    """Test that an unpowered fan ignores the remote, which is still reported."""
+    await setup_integration()
+    assert hass.states.get(SWITCH)
+
+    await remote.press(Button.LIGHT)
+
+    assert state(hass, LIGHT).state == STATE_OFF
+    assert state(hass, REMOTE).attributes["event_type"] == "light"
+
+
+async def test_receiver_unavailable(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    rf_receiver: MockRadioFrequencyReceiverEntity,
+) -> None:
+    """Test that only the remote depends on the receiver."""
+    await setup_integration()
+
+    rf_receiver._attr_available = False
+    rf_receiver.async_write_ha_state()
+    await hass.async_block_till_done()
+
+    assert state(hass, REMOTE).state == STATE_UNAVAILABLE
+    assert state(hass, FAN).state == STATE_OFF
