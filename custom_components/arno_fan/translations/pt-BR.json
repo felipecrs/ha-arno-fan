@@ -30,7 +30,7 @@
         "data": {
           "levers": "Chaves para cima"
         },
-        "description": "O controle tem 4 chavinhas em uma caixinha, que definem o código dele. Abra e marque cada chave que está para cima. Se nenhuma estiver para cima, envie o formulário como está.",
+        "description": "O controle tem 4 chavinhas em uma caixinha, que definem o código dele. Abra a tampa da pilha para achá-la e marque cada chave que está para cima. Se nenhuma estiver para cima, envie o formulário como está.",
         "title": "Chaves do controle"
       },
       "manual": {

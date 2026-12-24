@@ -53,7 +53,7 @@ class ArnoFanMotor(ArnoFanEntity, FanEntity):
         The frontend's slider sends steps rounded to whole percentages, such as
         17 and 67, which are less than half a percent above their level.
         """
-        return max(1, math.ceil((percentage - 0.5) * self._levels[1] / 100))
+        return max(1, math.ceil((percentage - 0.5) * self.speed_count / 100))
 
     @property
     @override

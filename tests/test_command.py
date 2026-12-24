@@ -45,6 +45,19 @@ BUTTONS = [
 ]
 
 
+@pytest.mark.parametrize(
+    ("name", "levers_up"),
+    [("none", []), ("1", [1]), ("2", [2]), ("3", [3]), ("4", [4])],
+)
+def test_lever_order(name: str, levers_up: list[int]) -> None:
+    """Test the levers against captures of a VX10 remote with one of them up."""
+    code = load_json_object_fixture("lever_codes.json", DOMAIN)[name]
+
+    remote_id = decode_remote_id(broadlink_timings(code), ULTIMATE_VX10)
+
+    assert remote_id == ULTIMATE_VX10.remote_id(levers_up)
+
+
 @pytest.mark.parametrize(("name", "button"), BUTTONS)
 def test_decode_learned_code(name: str, button: ArnoFanButton) -> None:
     """Test that what a receiver hears is decoded."""

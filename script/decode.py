@@ -3,7 +3,8 @@
     uv run python -m script.decode CAPTURE [CAPTURE ...]
 
 A capture is a Broadlink code, with or without "b64:" in front, or the durations
-of a raw dump in microseconds, separated by commas.
+of a raw dump in microseconds, separated by commas. The lines of an ESPHome log
+can be pasted as they are, in quotes.
 """
 
 import base64
@@ -33,6 +34,10 @@ def broadlink_timings(code: str) -> list[int]:
             index += 2
         duration = round(value * _TICK)
         timings.append(-duration if len(timings) % 2 else duration)
+    # In a learned code, byte 1 says how often the pulses are sent again. It may
+    # hold a single frame that starts in the middle, so read the pulses twice
+    if packet[0] != 0xB1 and packet[1]:
+        timings *= 2
     return timings
 
 
@@ -55,7 +60,9 @@ def main(captures: list[str]) -> None:
     """Print the frames of each capture."""
     for number, capture in enumerate(captures, 1):
         if "," in capture:
-            timings = [int(value) for value in re.findall(r"-?\d+", capture)]
+            # Without the colors and the "[time][level][tag]" of a log
+            dump = re.sub(r"\x1b\[[\d;]*m|\[[^\]]*\]", " ", capture)
+            timings = [int(value) for value in re.findall(r"-?\d+", dump)]
         else:
             timings = broadlink_timings(capture)
         words = Counter(decode_words(timings))

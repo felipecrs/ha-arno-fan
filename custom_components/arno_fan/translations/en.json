@@ -30,7 +30,7 @@
         "data": {
           "levers": "Levers that are up"
         },
-        "description": "The remote has 4 small levers in a box, which set its code. Open it and check each lever that is up. If none is up, submit the form as it is.",
+        "description": "The remote has 4 small levers in a box, which set its code. Open its battery cover to find it, and check each lever that is up. If none is up, submit the form as it is.",
         "title": "Match the remote's levers"
       },
       "manual": {

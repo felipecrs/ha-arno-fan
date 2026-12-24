@@ -58,7 +58,7 @@ Install the integration from the Marketplace. Once it's installed, Home Assistan
 | Option | Description |
 | --- | --- |
 | **Press a button on the remote** | With a receiver. Home Assistant reads the code from the press. |
-| **Match the remote's levers** | Check each lever that is up, of the 4 small ones in a box on the remote. |
+| **Match the remote's levers** | Check each lever that is up, of the 4 small ones in a box under the remote's battery cover. |
 | **Type the code (troubleshooting)** | For a fan that wasn't tested: the first byte the remote sends, in hexadecimal. |
 
 Home Assistant then toggles the fan's light twice, so you can check that the signals reach it. If the power switch is off, it turns it on for this and off again after.
