@@ -17,6 +17,12 @@ You get a fan with six speeds, both directions, and a sleep preset, plus a light
 > [!NOTE]
 > This is a community integration. It's not made or endorsed by Arno, whose name and logo are trademarks of their owner.
 
+## Supported devices
+
+Tested with the **Arno Ultimate VX10** only.
+
+Other Arno fans whose remote sets its code with 4 small levers may send the same signals, but none has been tried. If you try one, [open an issue](https://github.com/felipecrs/ha-arno-ultimate/issues) with the model and what worked, even if nothing did. To go further, see [Adding a fan](https://github.com/felipecrs/ha-arno-ultimate/blob/master/CONTRIBUTING.md#adding-a-fan).
+
 ## Prerequisites
 
 - A radio frequency transmitter in Home Assistant that sends on 433.92 MHz, such as a [Broadlink RM4 Pro](https://www.home-assistant.io/integrations/broadlink/) or an [ESPHome RF proxy](https://esphome.io/components/radio_frequency/), within range of the fan.
@@ -43,10 +49,17 @@ Install the integration from the Marketplace. Once it's installed, Home Assistan
 | **Radio frequency transmitter** | The transmitter that sends the commands to the fan. |
 | **Radio frequency receiver** | Optional. A receiver that hears the fan's remote. |
 | **Power switch** | Optional. A switch that cuts all power to the fan. |
-| **Remote ID** | The first byte the remote sends, in hexadecimal. The Ultimate Eco Energy remote uses `0xEF`. |
+
+5. Set the code of the remote. The fan only obeys the code of its own remote.
+
+| Option | Description |
+| --- | --- |
+| **Press a button on the remote** | With a receiver. Home Assistant reads the code from the press. |
+| **Match the remote's levers** | Check each lever that is up, of the 4 small ones in a box on the remote. |
+| **Type the code (troubleshooting)** | For a fan that wasn't tested: the first byte the remote sends, in hexadecimal. |
 
 Home Assistant then toggles the fan's light twice, so you can check that the signals reach it. If the power switch is off, it turns it on for this and off again after.
-If the light doesn't react and you chose a receiver, select **Learn the ID from the remote** and press a button on the remote.
+If the light doesn't react, select **Retry** and set the code another way.
 
 Home Assistant can't read the fan, so it starts out taking the light and the fan as off. Turn both off before you add it, or turn the power switch off and on afterwards.
 
@@ -75,11 +88,12 @@ The fan reports nothing back, and apart from the sleep button its remote only to
 
 ## Reconfiguration
 
-To change the transmitter, receiver, power switch, or remote ID, or after renaming one of those entities:
+To change the transmitter, receiver, power switch, or remote code, or after renaming one of those entities:
 
 1. Go to **Settings** > **Devices & services** and select **Arno Ultimate**.
 2. Select the three dots ⋮ menu next to the entry, and select **Reconfigure**.
 3. Make your changes, and select **Submit**.
+4. To leave the remote's code as it is, select **Keep the current code**.
 
 ## Known limitations
 
@@ -103,13 +117,14 @@ To download them, go to **Settings** > **Devices & services** and select **Arno 
 
 #### Description
 
-The signal doesn't reach the fan, or the remote uses another ID.
+The signal doesn't reach the fan, or the code isn't the one of its remote.
 
 #### Resolution
 
 1. Move the transmitter closer to the fan.
 2. Check that the fan has power.
-3. Reconfigure the integration. If you have a receiver, select **Learn the ID from the remote**.
+3. Check that the remote itself still works. If it doesn't, pair the fan with it again, as the fan's manual describes.
+4. Reconfigure the integration. If you have a receiver, select **Press a button on the remote**. Without one, select **Match the remote's levers**.
 
 </details>
 
