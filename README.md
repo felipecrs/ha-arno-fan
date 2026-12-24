@@ -60,11 +60,11 @@ Home Assistant can't read the fan, so it starts out taking the light and the fan
 
 ### Behavior
 
-The fan reports nothing back, and its remote only toggles things and steps the speed, so Home Assistant keeps the state it expects the fan to be in.
+The fan reports nothing back, and apart from the sleep button its remote only toggles things and steps the speed, so Home Assistant keeps the state it expects the fan to be in.
 
 - **Speed**: Home Assistant gets there one press at a time, and the fan keeps it while off.
 - **Direction, speed, sleep, and timer while off**: setting one turns the fan on first.
-- **Sleep**: the fan only has it when it isn't exhausting, so asking for it in reverse fails. Setting a speed or reversing the direction leaves it first.
+- **Sleep**: a breeze below the first speed. Setting a speed leaves it, and the fan stays in it when you turn it off and on. It only has it when it isn't exhausting, so asking for it in reverse fails, and reversing from it presses speed up first. Choosing **Sleep** again presses the button again, which also brings a fan that is at another speed back in step.
 - **Timer**: Home Assistant presses the timer button until the fan is at the time you chose, and takes the fan as off when that time is over.
 - **Waits**: presses are sent at least 1 second apart, and 3 seconds after turning the fan on. The light never waits for a fan that is slowing down. After you turn the fan off, it can be turned on again for 8 seconds, then only once 25 seconds have passed. A fan turned on again while it slows down takes about 10 seconds to run, and only the power button is pressed until then. After a change of direction, nothing is sent for 25 seconds. Commands you give meanwhile are sent when the wait ends.
 - **Power switch**: turning the switch off resets the fan to off, full speed, and forward, without the sleep mode or a timer. When power comes back, the light is on and the fan is off. Turning the fan on while unpowered turns the switch on and then the light off. Turning the light on while unpowered only turns the switch on. A switch that was on and stops reporting on or off for more than 3 seconds counts as turned off.
@@ -81,7 +81,7 @@ To change the transmitter, receiver, power switch, or remote ID, or after renami
 ## Known limitations
 
 - The fan's manual leaves these points about the sleep mode and the timer open, and they haven't been checked on a fan. Home Assistant assumes that:
-  - A second press of the sleep button leaves the sleep mode, and so do the speed buttons, the direction button, and turning the fan off. The fan keeps the speed it had before.
+  - The direction button ends the sleep mode, and leaves the fan at the first speed.
   - Each press of the timer button starts the time over, the timer leaves the light as it is, and turning the fan off cancels it.
   - The sleep and timer buttons do nothing while the fan is off.
 - Home Assistant can't tell what the fan is really doing. A press that gets lost, or a press on the remote that no receiver hears, leaves Home Assistant out of step. Turning the power switch off and on brings them back in step.

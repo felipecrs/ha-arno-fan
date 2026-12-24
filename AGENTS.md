@@ -27,7 +27,7 @@ Docs and code comments describe how things are and how to work, not how they got
 The fan reports nothing back, so only a real fan shows how it behaves. `command.py` describes the radio protocol, and `controller.py` holds the waits and the state the fan is expected to be in.
 
 - The encoder reproduces the timings a Broadlink RM4 Pro learned from the remote, including which half of a bit comes first. `tests/fixtures/learned_codes.json` has those codes. Don't tidy the timings without trying the result on a fan.
-- Every button toggles or steps, so a press sent for nothing flips the state. Check that it is still needed right before sending it.
+- Every button but sleep toggles or steps, so a press sent for nothing changes the state. Check that it is still needed right before sending it.
 
 ## Checks
 

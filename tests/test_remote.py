@@ -357,8 +357,9 @@ async def test_sleep_and_timer_presses(
     await remote.press(Button.SLEEP)
     assert state(hass, FAN).attributes["preset_mode"] == "sleep"
     assert state(hass, REMOTE).attributes["event_type"] == "sleep"
+    # It doesn't toggle
     await remote.press(Button.SLEEP)
-    assert state(hass, FAN).attributes["preset_mode"] is None
+    assert state(hass, FAN).attributes["preset_mode"] == "sleep"
 
     for option in ("2h", "4h", "6h", "8h", "off"):
         await remote.press(Button.TIMER)
@@ -367,21 +368,32 @@ async def test_sleep_and_timer_presses(
     assert transmitter.buttons == []
 
 
-@pytest.mark.parametrize("button", [Button.INCREASE, Button.DECREASE, Button.DIRECTION])
-async def test_presses_that_end_sleep(
+@pytest.mark.parametrize(
+    ("button", "preset", "percentage"),
+    [
+        pytest.param(Button.INCREASE, None, 16, id="up"),
+        pytest.param(Button.DECREASE, "sleep", None, id="down"),
+        pytest.param(Button.DIRECTION, None, 16, id="direction"),
+    ],
+)
+async def test_presses_in_sleep(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
     remote: Remote,
     button: Button,
+    preset: str | None,
+    percentage: int | None,
 ) -> None:
-    """Test that the speed and direction buttons leave the sleep mode."""
+    """Test what the speed and direction buttons do in the sleep mode."""
     await setup_integration()
     await remote.press(Button.POWER)
     await remote.press(Button.SLEEP)
 
     await remote.press(button)
 
-    assert state(hass, FAN).attributes["preset_mode"] is None
+    attributes = state(hass, FAN).attributes
+    assert attributes["preset_mode"] == preset
+    assert attributes["percentage"] == percentage
 
 
 async def test_no_sleep_press_while_exhausting(
@@ -418,10 +430,10 @@ def hear_during_a_wait(
 
 
 @pytest.mark.parametrize(
-    ("service", "data"),
+    ("service", "data", "percentage"),
     [
-        pytest.param("set_percentage", {"percentage": 66}, id="speed"),
-        pytest.param("set_direction", {"direction": "reverse"}, id="direction"),
+        pytest.param("set_percentage", {"percentage": 66}, 66, id="speed"),
+        pytest.param("set_direction", {"direction": "reverse"}, 16, id="direction"),
     ],
 )
 async def test_sleep_heard_before_a_press_that_ends_it(
@@ -432,6 +444,7 @@ async def test_sleep_heard_before_a_press_that_ends_it(
     monkeypatch: pytest.MonkeyPatch,
     service: str,
     data: dict[str, Any],
+    percentage: int,
 ) -> None:
     """Test that our speed or direction press ends the sleep the remote started."""
     await setup_integration()
@@ -441,6 +454,7 @@ async def test_sleep_heard_before_a_press_that_ends_it(
     await set_fan(hass, service, **data)
 
     assert state(hass, FAN).attributes["preset_mode"] is None
+    assert state(hass, FAN).attributes["percentage"] == percentage
 
 
 @pytest.mark.parametrize(

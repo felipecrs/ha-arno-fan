@@ -49,14 +49,14 @@ async def test_sleep(
     setup_integration: Callable[[], Any],
     transmitter: Transmitter,
 ) -> None:
-    """Test that the sleep mode turns the fan on and is pressed once."""
+    """Test that sleep turns the fan on, and that choosing it again presses again."""
     await setup_integration()
 
     await call(hass, FAN, "set_preset_mode", preset_mode="sleep")
     await call(hass, FAN, "set_preset_mode", preset_mode="sleep")
     await call(hass, FAN, "turn_on")
 
-    assert transmitter.buttons == [Button.POWER, Button.SLEEP]
+    assert transmitter.buttons == [Button.POWER, Button.SLEEP, Button.SLEEP]
     assert_states(hass, STATE_ON, STATE_OFF)
     assert attributes(hass)["preset_mode"] == "sleep"
     # The fan sets its own speed
@@ -66,10 +66,10 @@ async def test_sleep(
 @pytest.mark.parametrize(
     ("service", "data", "steps", "percentage"),
     [
-        pytest.param("set_percentage", {"percentage": 100}, 0, 100, id="same"),
-        pytest.param("set_percentage", {"percentage": 66}, 2, 66, id="set"),
-        pytest.param("turn_on", {"percentage": 83}, 1, 83, id="turn_on"),
-        pytest.param("decrease_speed", {}, 1, 83, id="step"),
+        pytest.param("set_percentage", {"percentage": 100}, 6, 100, id="max"),
+        pytest.param("set_percentage", {"percentage": 66}, 4, 66, id="set"),
+        pytest.param("turn_on", {"percentage": 16}, 1, 16, id="turn_on"),
+        pytest.param("increase_speed", {}, 1, 16, id="step"),
     ],
 )
 async def test_a_speed_ends_sleep(
@@ -81,33 +81,40 @@ async def test_a_speed_ends_sleep(
     steps: int,
     percentage: int,
 ) -> None:
-    """Test that setting a speed by hand leaves the sleep mode first."""
+    """Test that the speeds are counted up from the sleep mode, which is below them."""
     await setup_integration()
     await call(hass, FAN, "turn_on", preset_mode="sleep")
     transmitter.clear()
 
     await call(hass, FAN, service, **data)
 
-    assert transmitter.buttons == [Button.SLEEP] + [Button.DECREASE] * steps
+    assert transmitter.buttons == [Button.INCREASE] * steps
     assert attributes(hass)["preset_mode"] is None
     assert attributes(hass)["percentage"] == percentage
 
 
-async def test_turning_off_ends_sleep(
+async def test_sleep_outlives_turning_off(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
     transmitter: Transmitter,
 ) -> None:
-    """Test that the fan isn't taken to sleep after it was off."""
+    """Test that the fan comes back on in the sleep mode."""
     await setup_integration()
     await call(hass, FAN, "turn_on", preset_mode="sleep")
 
-    await call(hass, FAN, "turn_off")
-    assert attributes(hass)["preset_mode"] is None
+    # Nothing is below the sleep mode but off
+    await call(hass, FAN, "decrease_speed")
+    assert_states(hass, STATE_OFF, STATE_OFF)
     await call(hass, FAN, "turn_on")
 
-    assert attributes(hass)["preset_mode"] is None
-    assert transmitter.buttons.count(Button.SLEEP) == 1
+    assert_states(hass, STATE_ON, STATE_OFF)
+    assert attributes(hass)["preset_mode"] == "sleep"
+    assert transmitter.buttons == [
+        Button.POWER,
+        Button.SLEEP,
+        Button.POWER,
+        Button.POWER,
+    ]
 
 
 async def test_exhausting_ends_sleep(
@@ -123,8 +130,9 @@ async def test_exhausting_ends_sleep(
     await call(hass, FAN, "set_direction", direction="forward")
     await call(hass, FAN, "set_direction", direction="reverse")
 
-    assert transmitter.buttons == [Button.SLEEP, Button.DIRECTION]
+    assert transmitter.buttons == [Button.INCREASE, Button.DIRECTION]
     assert attributes(hass)["preset_mode"] is None
+    assert attributes(hass)["percentage"] == 16
 
 
 async def test_no_sleep_while_exhausting(
@@ -262,10 +270,10 @@ async def test_power_cut_drops_the_timer(
 
 
 @pytest.mark.parametrize(
-    ("ends_in", "fan", "option", "preset"),
+    ("ends_in", "fan", "option"),
     [
-        pytest.param(timedelta(hours=1), STATE_ON, "4h", "sleep", id="running"),
-        pytest.param(timedelta(hours=-1), STATE_OFF, "off", None, id="ran_out"),
+        pytest.param(timedelta(hours=1), STATE_ON, "4h", id="running"),
+        pytest.param(timedelta(hours=-1), STATE_OFF, "off", id="ran_out"),
     ],
 )
 async def test_restore_timer(
@@ -275,7 +283,6 @@ async def test_restore_timer(
     ends_in: timedelta,
     fan: str,
     option: str,
-    preset: str | None,
 ) -> None:
     """Test that a timer keeps counting while Home Assistant restarts."""
     mock_restore_cache_with_extra_data(
@@ -285,9 +292,8 @@ async def test_restore_timer(
                 State(FAN, STATE_ON),
                 {
                     "is_on": True,
-                    "level": 3,
+                    "level": 0,
                     "direction": "forward",
-                    "sleep": True,
                     "timer_hours": 4,
                     "timer_ends": (dt_util.utcnow() + ends_in).isoformat(),
                 },
@@ -299,7 +305,7 @@ async def test_restore_timer(
 
     assert_states(hass, fan, STATE_OFF)
     assert timer(hass) == option
-    assert attributes(hass)["preset_mode"] == preset
+    assert attributes(hass)["preset_mode"] == "sleep"
 
     await pass_time(hass, freezer, timedelta(hours=1))
     assert_states(hass, STATE_OFF, STATE_OFF)
@@ -323,7 +329,6 @@ async def test_timer_that_ran_out_during_a_restart_leaves_the_fan_coasting(
                     "is_on": True,
                     "level": 3,
                     "direction": "forward",
-                    "sleep": False,
                     "timer_hours": 2,
                     "timer_ends": (
                         dt_util.utcnow() - timedelta(seconds=12)

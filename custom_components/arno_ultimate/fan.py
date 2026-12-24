@@ -92,7 +92,6 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
                 "is_on": self._controller.fan_on,
                 "level": self._controller.level,
                 "direction": self._controller.direction,
-                "sleep": self._controller.sleep,
                 "timer_hours": self._controller.timer_hours,
                 "timer_ends": (ends := self._controller.timer_ends)
                 and ends.isoformat(),
@@ -104,7 +103,14 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
         """Restore the last state."""
         await super().async_added_to_hass()
         if data := await self.async_get_last_extra_data():
-            self._controller.async_restore_fan(**data.as_dict())
+            stored = data.as_dict()
+            self._controller.async_restore_fan(
+                is_on=stored["is_on"],
+                level=stored["level"],
+                direction=stored["direction"],
+                timer_hours=stored.get("timer_hours", 0),
+                timer_ends=stored.get("timer_ends"),
+            )
 
     @override
     async def async_turn_on(
