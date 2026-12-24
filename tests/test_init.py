@@ -14,7 +14,7 @@ from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .conftest import FAN, LIGHT, SWITCH
+from .conftest import FAN, LIGHT, SWITCH, TIMER
 
 pytestmark = pytest.mark.usefixtures("init_radio_frequency")
 
@@ -36,7 +36,7 @@ async def test_setup_and_unload(
     assert {
         entity.entity_id
         for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id)
-    } == {FAN, LIGHT}
+    } == {FAN, LIGHT, TIMER}
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
@@ -60,11 +60,14 @@ async def test_diagnostics(
     assert diagnostics["config_entry"]["domain"] == DOMAIN
     assert set(diagnostics["used_entities"]) == {"transmitter", "power_switch"}
     assert diagnostics["used_entities"]["power_switch"]["entity_id"] == SWITCH
-    assert len(diagnostics["entities"]) == 2
+    assert len(diagnostics["entities"]) == 3
     assert diagnostics["state"] == {
         "powered": False,
         "light_on": False,
         "fan_on": False,
         "level": 6,
         "direction": "forward",
+        "sleep": False,
+        "timer_hours": 0,
+        "timer_ends": None,
     }

@@ -7,7 +7,12 @@ from homeassistant.core import HomeAssistant
 from .const import CONF_POWER_SWITCH, CONF_REMOTE_ID
 from .controller import ArnoUltimateController
 
-PLATFORMS: list[Platform] = [Platform.EVENT, Platform.FAN, Platform.LIGHT]
+PLATFORMS: list[Platform] = [
+    Platform.EVENT,
+    Platform.FAN,
+    Platform.LIGHT,
+    Platform.SELECT,
+]
 
 type ArnoUltimateConfigEntry = ConfigEntry[ArnoUltimateController]
 

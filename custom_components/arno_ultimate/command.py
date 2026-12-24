@@ -34,6 +34,8 @@ class ArnoUltimateButton(IntEnum):
     INCREASE = 0x0F
     DECREASE = 0xF0
     DIRECTION = 0x33
+    SLEEP = 0x66
+    TIMER = 0xCC
 
 
 class ArnoUltimateCommand(RadioFrequencyCommand):

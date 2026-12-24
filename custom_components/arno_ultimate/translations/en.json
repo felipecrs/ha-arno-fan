@@ -84,7 +84,20 @@
               "direction": "Direction",
               "increase": "Speed up",
               "light": "Light",
-              "power": "Power"
+              "power": "Power",
+              "sleep": "Sleep",
+              "timer": "Timer"
+            }
+          }
+        }
+      }
+    },
+    "fan": {
+      "fan": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "sleep": "Sleep"
             }
           }
         }
@@ -94,11 +107,26 @@
       "light": {
         "name": "Light"
       }
+    },
+    "select": {
+      "timer": {
+        "name": "Timer",
+        "state": {
+          "off": "Off",
+          "2h": "2 hours",
+          "4h": "4 hours",
+          "6h": "6 hours",
+          "8h": "8 hours"
+        }
+      }
     }
   },
   "exceptions": {
     "power_switch_not_on": {
       "message": "The power switch {entity_id} did not turn on."
+    },
+    "sleep_needs_forward": {
+      "message": "The fan has no sleep mode while exhausting. Change its direction to forward first."
     }
   }
 }

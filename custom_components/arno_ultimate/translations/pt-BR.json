@@ -84,7 +84,20 @@
               "direction": "Sentido",
               "increase": "Aumentar velocidade",
               "light": "Luz",
-              "power": "Liga/desliga"
+              "power": "Liga/desliga",
+              "sleep": "Dormir",
+              "timer": "Temporizador"
+            }
+          }
+        }
+      }
+    },
+    "fan": {
+      "fan": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "sleep": "Dormir"
             }
           }
         }
@@ -94,11 +107,26 @@
       "light": {
         "name": "Luz"
       }
+    },
+    "select": {
+      "timer": {
+        "name": "Temporizador",
+        "state": {
+          "off": "Desligado",
+          "2h": "2 horas",
+          "4h": "4 horas",
+          "6h": "6 horas",
+          "8h": "8 horas"
+        }
+      }
     }
   },
   "exceptions": {
     "power_switch_not_on": {
       "message": "O interruptor de energia {entity_id} não ligou."
+    },
+    "sleep_needs_forward": {
+      "message": "O ventilador não tem o modo dormir na exaustão. Mude o sentido para frente primeiro."
     }
   }
 }

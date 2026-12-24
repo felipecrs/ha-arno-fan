@@ -10,7 +10,7 @@ from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraDa
 from homeassistant.util.percentage import ranged_value_to_percentage
 
 from . import ArnoUltimateConfigEntry
-from .const import SPEED_COUNT
+from .const import PRESET_SLEEP, SPEED_COUNT
 from .entity import ArnoUltimateEntity
 
 PARALLEL_UPDATES = 0
@@ -38,9 +38,12 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
     """The motor of the fan."""
 
     _attr_name = None
+    _attr_preset_modes = [PRESET_SLEEP]
     _attr_speed_count = SPEED_COUNT
+    _attr_translation_key = "fan"
     _attr_supported_features = (
         FanEntityFeature.SET_SPEED
+        | FanEntityFeature.PRESET_MODE
         | FanEntityFeature.DIRECTION
         | FanEntityFeature.TURN_ON
         | FanEntityFeature.TURN_OFF
@@ -59,9 +62,20 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
 
     @property
     @override
-    def percentage(self) -> int:
-        """Return the speed, which the fan keeps while it is off."""
+    def percentage(self) -> int | None:
+        """Return the speed, which the fan keeps while it is off.
+
+        In the sleep mode the fan sets its own.
+        """
+        if self._controller.sleep:
+            return None
         return ranged_value_to_percentage((1, SPEED_COUNT), self._controller.level)
+
+    @property
+    @override
+    def preset_mode(self) -> str | None:
+        """Return the active preset."""
+        return PRESET_SLEEP if self._controller.sleep else None
 
     @property
     @override
@@ -78,6 +92,10 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
                 "is_on": self._controller.fan_on,
                 "level": self._controller.level,
                 "direction": self._controller.direction,
+                "sleep": self._controller.sleep,
+                "timer_hours": self._controller.timer_hours,
+                "timer_ends": (ends := self._controller.timer_ends)
+                and ends.isoformat(),
             }
         )
 
@@ -96,6 +114,9 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
         **kwargs: Any,
     ) -> None:
         """Turn the fan on."""
+        if preset_mode is not None:
+            await self.async_set_preset_mode(preset_mode)
+            return
         if percentage == 0:
             await self.async_turn_off()
             return
@@ -109,6 +130,11 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the fan off."""
         await self._controller.async_turn_fan_off(self._send_command)
+
+    @override
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        """Turn the fan on in its sleep mode, the only preset."""
+        await self._controller.async_start_sleep(self._send_command, self._context)
 
     @override
     async def async_set_percentage(self, percentage: int) -> None:

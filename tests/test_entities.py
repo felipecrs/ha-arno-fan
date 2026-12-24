@@ -23,7 +23,7 @@ from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import HomeAssistantError
 
-from .conftest import FAN, LIGHT, SWITCH, FakeClock, Transmitter
+from .conftest import FAN, LIGHT, SWITCH, TIMER, FakeClock, Transmitter
 
 pytestmark = pytest.mark.usefixtures("init_radio_frequency")
 
@@ -176,11 +176,13 @@ async def test_waits_after_turning_off(
 
 
 @pytest.mark.parametrize(
-    ("service", "data"),
+    ("entity_id", "service", "data"),
     [
-        pytest.param("turn_on", {}, id="turn_on"),
-        pytest.param("increase_speed", {}, id="speed"),
-        pytest.param("set_direction", {"direction": "reverse"}, id="direction"),
+        pytest.param(FAN, "turn_on", {}, id="turn_on"),
+        pytest.param(FAN, "increase_speed", {}, id="speed"),
+        pytest.param(FAN, "set_direction", {"direction": "reverse"}, id="direction"),
+        pytest.param(FAN, "set_preset_mode", {"preset_mode": "sleep"}, id="sleep"),
+        pytest.param(TIMER, "select_option", {"option": "2h"}, id="timer"),
     ],
 )
 async def test_light_goes_ahead_of_a_waiting_fan(
@@ -189,6 +191,7 @@ async def test_light_goes_ahead_of_a_waiting_fan(
     transmitter: Transmitter,
     clock: FakeClock,
     monkeypatch: pytest.MonkeyPatch,
+    entity_id: str,
     service: str,
     data: dict[str, Any],
 ) -> None:
@@ -211,7 +214,7 @@ async def test_light_goes_ahead_of_a_waiting_fan(
     monkeypatch.setattr(
         "custom_components.arno_ultimate.controller._sleep", ask_for_light
     )
-    await call(hass, FAN, service, **data)
+    await call(hass, entity_id, service, **data)
 
     assert transmitter.presses[:2] == [
         (off_at + 10, Button.LIGHT),
@@ -721,11 +724,13 @@ async def test_concurrent_calls_toggle_once(
 
 
 @pytest.mark.parametrize(
-    ("service", "data"),
+    ("entity_id", "service", "data"),
     [
-        pytest.param("turn_on", {}, id="turn_on"),
-        pytest.param("increase_speed", {}, id="speed"),
-        pytest.param("set_direction", {"direction": "reverse"}, id="direction"),
+        pytest.param(FAN, "turn_on", {}, id="turn_on"),
+        pytest.param(FAN, "increase_speed", {}, id="speed"),
+        pytest.param(FAN, "set_direction", {"direction": "reverse"}, id="direction"),
+        pytest.param(FAN, "set_preset_mode", {"preset_mode": "sleep"}, id="sleep"),
+        pytest.param(TIMER, "select_option", {"option": "2h"}, id="timer"),
     ],
 )
 async def test_power_cut_while_waiting(
@@ -736,6 +741,7 @@ async def test_power_cut_while_waiting(
     switch_calls: list[ServiceCall],
     clock: FakeClock,
     monkeypatch: pytest.MonkeyPatch,
+    entity_id: str,
     service: str,
     data: dict[str, Any],
 ) -> None:
@@ -752,7 +758,7 @@ async def test_power_cut_while_waiting(
         await clock.sleep(delay)
 
     monkeypatch.setattr("custom_components.arno_ultimate.controller._sleep", cut_power)
-    await call(hass, FAN, service, **data)
+    await call(hass, entity_id, service, **data)
 
     assert transmitter.buttons == []
     assert switch_calls == []

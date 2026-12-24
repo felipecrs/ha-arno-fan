@@ -35,5 +35,8 @@ async def async_get_config_entry_diagnostics(
             "fan_on": controller.fan_on,
             "level": controller.level,
             "direction": controller.direction,
+            "sleep": controller.sleep,
+            "timer_hours": controller.timer_hours,
+            "timer_ends": controller.timer_ends,
         },
     }

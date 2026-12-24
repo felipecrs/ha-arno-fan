@@ -18,3 +18,7 @@ FREQUENCY: Final = 433_920_000
 MODULATION: Final = ModulationType.OOK
 
 SPEED_COUNT: Final = 6
+
+PRESET_SLEEP: Final = "sleep"
+# What the presses of the timer button go through, in hours. Zero is off
+TIMER_HOURS: Final = (0, 2, 4, 6, 8)

@@ -126,3 +126,17 @@ def test_decode_unknown_button() -> None:
     command.button = 0x01  # type: ignore[assignment]
 
     assert decode_button(command.get_raw_timings(), 0xEF) is None
+
+
+def test_decode_press_with_a_bad_frame() -> None:
+    """Test that one odd frame among the good ones doesn't spoil a press."""
+    timings = ArnoUltimateCommand(
+        remote_id=0xEF, button=ArnoUltimateButton.LIGHT
+    ).get_raw_timings()
+    odd = ArnoUltimateCommand(remote_id=0xEF, button=ArnoUltimateButton.LIGHT)
+    odd.button = 0x54  # type: ignore[assignment]
+    between = 1 + _FRAME
+
+    mixed = timings[:between] + odd.get_raw_timings()[1:between] + timings[between:]
+
+    assert decode_button(mixed, 0xEF) is ArnoUltimateButton.LIGHT

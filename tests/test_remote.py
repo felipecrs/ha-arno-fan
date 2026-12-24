@@ -16,7 +16,7 @@ from custom_components.arno_ultimate.command import (
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
-from .conftest import FAN, LIGHT, REMOTE, SWITCH, FakeClock, Transmitter, signal
+from .conftest import FAN, LIGHT, REMOTE, SWITCH, TIMER, FakeClock, Transmitter, signal
 
 pytestmark = pytest.mark.usefixtures("init_radio_frequency", "with_receiver")
 
@@ -334,3 +334,64 @@ async def test_direction_on_the_remote_blocks_commands(
     )
 
     assert transmitter.presses == [(changed_at + 25, Button.LIGHT)]
+
+
+async def test_sleep_and_timer_presses(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    remote: Remote,
+) -> None:
+    """Test that the sleep and timer buttons are followed while the fan is on."""
+    await setup_integration()
+
+    # Neither does anything while the fan is off
+    await remote.press(Button.SLEEP)
+    await remote.press(Button.TIMER)
+    assert state(hass, FAN).attributes["preset_mode"] is None
+    assert state(hass, TIMER).state == "off"
+
+    await remote.press(Button.POWER)
+    await remote.press(Button.SLEEP)
+    assert state(hass, FAN).attributes["preset_mode"] == "sleep"
+    assert state(hass, REMOTE).attributes["event_type"] == "sleep"
+    await remote.press(Button.SLEEP)
+    assert state(hass, FAN).attributes["preset_mode"] is None
+
+    for option in ("2h", "4h", "6h", "8h", "off"):
+        await remote.press(Button.TIMER)
+        assert state(hass, TIMER).state == option
+    assert state(hass, REMOTE).attributes["event_type"] == "timer"
+    assert transmitter.buttons == []
+
+
+@pytest.mark.parametrize("button", [Button.INCREASE, Button.DECREASE, Button.DIRECTION])
+async def test_presses_that_end_sleep(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    remote: Remote,
+    button: Button,
+) -> None:
+    """Test that the speed and direction buttons leave the sleep mode."""
+    await setup_integration()
+    await remote.press(Button.POWER)
+    await remote.press(Button.SLEEP)
+
+    await remote.press(button)
+
+    assert state(hass, FAN).attributes["preset_mode"] is None
+
+
+async def test_no_sleep_press_while_exhausting(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    remote: Remote,
+) -> None:
+    """Test that the sleep button does nothing while exhausting."""
+    await setup_integration()
+    await remote.press(Button.POWER)
+    await remote.press(Button.DIRECTION)
+
+    await remote.press(Button.SLEEP)
+
+    assert state(hass, FAN).attributes["preset_mode"] is None

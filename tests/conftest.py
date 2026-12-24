@@ -36,6 +36,7 @@ SWITCH = "switch.fan_power"
 FAN = "fan.arno_ultimate"
 LIGHT = "light.arno_ultimate_light"
 REMOTE = "event.arno_ultimate_remote"
+TIMER = "select.arno_ultimate_timer"
 
 
 class FakeClock:
