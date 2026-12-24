@@ -1,6 +1,9 @@
 <!-- ha-marketplace:exclude-start -->
 <p align="center">
-  <img alt="" src="custom_components/arno_ultimate/brand/icon.png" width="128">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="custom_components/arno_ultimate/brand/dark_logo@2x.png">
+    <img alt="" src="custom_components/arno_ultimate/brand/logo@2x.png" width="320">
+  </picture>
 </p>
 <!-- ha-marketplace:exclude-end -->
 
@@ -12,7 +15,7 @@ It sends the same signals as the fan's remote through a [radio frequency transmi
 You get a fan with six speeds, both directions, and a sleep preset, plus a light and a timer. With a radio frequency receiver, Home Assistant also follows the presses of the physical remote.
 
 > [!NOTE]
-> This is a community integration. It's not made or endorsed by Arno.
+> This is a community integration. It's not made or endorsed by Arno, whose name and logo are trademarks of their owner.
 
 ## Prerequisites
 
