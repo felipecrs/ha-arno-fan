@@ -83,27 +83,31 @@ class ArnoUltimateController:
         self._heard_at: dict[ArnoUltimateButton, float] = {}
         # Restored state is stale once the power switch changed something
         self._restorable = True
+        self._power_cuts = 0
+        self._stopped = False
         self._powered_event = asyncio.Event()
         self._cancel_unavailable: CALLBACK_TYPE | None = None
         self._listeners: list[CALLBACK_TYPE] = []
 
     @callback
     def async_start(self) -> CALLBACK_TYPE:
-        """Follow the power switch. Return a callback that stops doing so."""
-        if self.power_switch is None:
-            return lambda: None
-
-        if self.hass.states.is_state(self.power_switch, STATE_OFF):
-            self._async_unpowered()
-        elif self.hass.states.is_state(self.power_switch, STATE_ON):
-            self.powered = True
-        unsubscribe = async_track_state_change_event(
-            self.hass, [self.power_switch], self._async_switch_changed
-        )
+        """Follow the power switch. Return a callback that stops the controller."""
+        unsubscribe: CALLBACK_TYPE | None = None
+        if self.power_switch is not None:
+            if self.hass.states.is_state(self.power_switch, STATE_OFF):
+                self._async_unpowered()
+            elif self.hass.states.is_state(self.power_switch, STATE_ON):
+                self.powered = True
+            unsubscribe = async_track_state_change_event(
+                self.hass, [self.power_switch], self._async_switch_changed
+            )
 
         @callback
         def stop() -> None:
-            unsubscribe()
+            # Commands still waiting must not reach the fan
+            self._stopped = True
+            if unsubscribe:
+                unsubscribe()
             self._async_cancel_unavailable()
 
         return stop
@@ -181,6 +185,7 @@ class ArnoUltimateController:
 
     @callback
     def _async_unpowered(self) -> None:
+        self._power_cuts += 1
         self.powered = False
         self.light_on = False
         self.fan_on = False
@@ -228,13 +233,17 @@ class ArnoUltimateController:
                 return
             await _sleep(until - now)
 
+    @property
+    def _can_send(self) -> bool:
+        return not self._stopped and self.powered is not False
+
     async def _async_press(
         self,
         button: ArnoUltimateButton,
         send: SendCommand,
         needed: Callable[[], bool],
     ) -> bool:
-        """Send a press once the fan takes it. Return whether it was sent.
+        """Send a press once the fan takes it. Return whether it counts.
 
         Every button toggles or steps, and the remote can change the state during
         the wait, so whether the press is still needed is checked after it.
@@ -242,15 +251,17 @@ class ArnoUltimateController:
         if not needed():
             return False
         await self._async_wait_ready()
-        if self.powered is False or not needed():
+        if not self._can_send or not needed():
             return False
+        power_cuts = self._power_cuts
         self._sent_at[button] = _now()
         await send(ArnoUltimateCommand(remote_id=self.remote_id, button=button))
         now = _now()
         self._sent_at[button] = now
         turning_on = button is ArnoUltimateButton.POWER and not self.fan_on
         self._ready_at = now + (TURN_ON_DELAY if turning_on else COMMAND_DELAY)
-        return True
+        # A power cut during the send reset the state, so the press is moot
+        return power_cuts == self._power_cuts
 
     @callback
     def _async_block(self, delay: float, duration: float) -> None:
@@ -285,7 +296,7 @@ class ArnoUltimateController:
         async with self._lock:
             if not await self._async_ensure_fan_on(send, context) or level is None:
                 return
-            while self.fan_on and self.level != level:
+            while self._can_send and self.fan_on and self.level != level:
                 await self._async_step_speed(level, send)
 
     async def async_turn_fan_off(self, send: SendCommand) -> None:

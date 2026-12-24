@@ -91,6 +91,7 @@ def _decode_words(timings: list[int]) -> list[int]:
             preamble += 1
             index += 1
             continue
+        # Durations, not pairs: half a preamble is enough to find a frame
         if (
             preamble >= _PREAMBLE_PAIRS
             and (word := _decode_word(durations[index : index + 2 * _BITS])) is not None

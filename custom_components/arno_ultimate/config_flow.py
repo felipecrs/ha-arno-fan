@@ -20,6 +20,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_ON, STATE_ON
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, selector
 
@@ -94,6 +95,9 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
             receivers = async_get_receivers(self.hass, FREQUENCY, MODULATION)
         except HomeAssistantError:
             receivers = []
+        # Keep the chosen receiver while its integration isn't loaded
+        if (current := self._data.get(CONF_RECEIVER)) and current not in receivers:
+            receivers = [*receivers, current]
 
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -109,8 +113,7 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
                 assert entity_entry is not None
                 self._data[CONF_TRANSMITTER] = entity_entry.entity_id
                 self._transmitter_id = entity_entry.id
-                if abort := await self._async_set_fan_unique_id():
-                    return abort
+                await self._async_set_fan_unique_id()
                 return await self.async_step_test()
 
         schema: dict[probatio.Marker, Any] = {
@@ -139,19 +142,18 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def _async_set_fan_unique_id(self) -> ConfigFlowResult | None:
-        """Set the unique ID of the fan, or return an abort if it is taken."""
+    async def _async_set_fan_unique_id(self) -> None:
+        """Set the unique ID of the fan, and abort if another entry has it."""
         unique_id = f"{self._transmitter_id}_{self._data[CONF_REMOTE_ID]:02x}"
         await self.async_set_unique_id(unique_id)
         if self.source != SOURCE_RECONFIGURE:
             self._abort_if_unique_id_configured()
-            return None
+            return
         existing = self.hass.config_entries.async_entry_for_domain_unique_id(
             DOMAIN, unique_id
         )
         if existing and existing.entry_id != self._get_reconfigure_entry().entry_id:
-            return self.async_abort(reason="already_configured")
-        return None
+            raise AbortFlow("already_configured")
 
     async def async_step_test(
         self, user_input: dict[str, Any] | None = None
@@ -244,8 +246,7 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Test the fan with the learned remote ID."""
-        if abort := await self._async_set_fan_unique_id():
-            return abort
+        await self._async_set_fan_unique_id()
         return await self.async_step_test()
 
     async def async_step_learn_failed(

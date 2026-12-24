@@ -1,5 +1,6 @@
 """Test the fan and the light."""
 
+import asyncio
 from collections.abc import Callable
 import itertools
 from typing import Any
@@ -14,7 +15,10 @@ from pytest_homeassistant.components.radio_frequency.common import (
     MockRadioFrequencyEntity,
 )
 
-from custom_components.arno_ultimate.command import ArnoUltimateButton as Button
+from custom_components.arno_ultimate.command import (
+    ArnoUltimateButton as Button,
+    ArnoUltimateCommand,
+)
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import HomeAssistantError
@@ -78,6 +82,7 @@ async def test_light(
         pytest.param(1, 1, 16, id="lowest"),
         pytest.param(17, 1, 16, id="slider_step_1"),
         pytest.param(33, 2, 33, id="slider_step_2"),
+        pytest.param(34, 3, 50, id="just_over_a_step"),
         pytest.param(35, 3, 50, id="rounds_up"),
         pytest.param(50, 3, 50, id="half"),
         pytest.param(67, 4, 66, id="slider_step_4"),
@@ -202,6 +207,8 @@ async def test_powering_up(
     assert len(switch_calls) == 1
     assert switch_calls[0].data == {"entity_id": SWITCH}
     assert transmitter.buttons == [Button.LIGHT, Button.POWER]
+    # A second for the fan to take presses after it gets power
+    assert transmitter.presses[0][0] == 1001
     assert_states(hass, STATE_ON, STATE_OFF)
 
 
@@ -279,6 +286,9 @@ async def test_brief_unavailability_keeps_the_state(
     assert_states(hass, STATE_UNAVAILABLE, STATE_UNAVAILABLE)
 
     hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
+    freezer.tick(4)
+    async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert_states(hass, STATE_ON, STATE_OFF)
 
@@ -396,3 +406,145 @@ async def test_restore(
 
     assert_states(hass, fan_state, light_state)
     assert attributes(hass)["percentage"] == percentage
+
+
+@pytest.mark.parametrize("button", [Button.POWER, Button.DECREASE])
+async def test_power_cut_while_sending(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    rf_entity: MockRadioFrequencyEntity,
+    button: Button,
+) -> None:
+    """Test that a press sent as the power goes doesn't count."""
+    await setup_integration()
+    send = rf_entity.async_send_command
+
+    async def send_and_cut_power(command: ArnoUltimateCommand) -> None:
+        await send(command)
+        if command.button is button:
+            hass.states.async_set(SWITCH, "off")
+
+    rf_entity.async_send_command = send_and_cut_power  # type: ignore[method-assign]
+    await call(hass, FAN, "turn_on", percentage=50)
+
+    assert_states(hass, STATE_OFF, STATE_OFF)
+    assert attributes(hass)["percentage"] == 100
+    assert transmitter.buttons[-1] == button
+
+
+async def test_concurrent_calls_toggle_once(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    rf_entity: MockRadioFrequencyEntity,
+) -> None:
+    """Test that two calls at once don't toggle the light back."""
+    await setup_integration()
+    send = rf_entity.async_send_command
+
+    async def send_slowly(command: ArnoUltimateCommand) -> None:
+        await asyncio.sleep(0)
+        await send(command)
+
+    rf_entity.async_send_command = send_slowly  # type: ignore[method-assign]
+    await asyncio.gather(call(hass, LIGHT, "turn_on"), call(hass, LIGHT, "turn_on"))
+
+    assert transmitter.buttons == [Button.LIGHT]
+    assert_states(hass, STATE_OFF, STATE_ON)
+
+
+async def test_power_cut_while_waiting(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that a waiting press isn't sent to a fan without power."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    clock.now += 9
+    transmitter.clear()
+
+    async def cut_power(delay: float) -> None:
+        hass.states.async_set(SWITCH, "off")
+        await clock.sleep(delay)
+
+    monkeypatch.setattr("custom_components.arno_ultimate.controller._sleep", cut_power)
+    await call(hass, LIGHT, "turn_on")
+
+    assert transmitter.buttons == []
+    assert_states(hass, STATE_OFF, STATE_OFF)
+
+
+async def test_power_cut_ends_the_wait(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+) -> None:
+    """Test that a fan that got power again only needs a second."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    clock.now += 9
+    hass.states.async_set(SWITCH, "off")
+    hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
+    transmitter.clear()
+    powered_at = clock.now
+
+    await call(hass, LIGHT, "turn_off")
+
+    assert transmitter.presses == [(powered_at + 1, Button.LIGHT)]
+
+
+async def test_unload_drops_a_waiting_command(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that nothing is sent once the entry is unloaded."""
+    entry = await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    clock.now += 9
+    transmitter.clear()
+
+    async def unload(delay: float) -> None:
+        await hass.config_entries.async_unload(entry.entry_id)
+        await clock.sleep(delay)
+
+    monkeypatch.setattr("custom_components.arno_ultimate.controller._sleep", unload)
+    await call(hass, LIGHT, "turn_on")
+
+    assert transmitter.buttons == []
+
+
+async def test_unload_stops_the_speed_steps(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that unloading ends a change of speed."""
+    entry = await setup_integration()
+    await call(hass, FAN, "turn_on")
+    transmitter.clear()
+
+    async def unload(delay: float) -> None:
+        await hass.config_entries.async_unload(entry.entry_id)
+        await clock.sleep(delay)
+
+    monkeypatch.setattr("custom_components.arno_ultimate.controller._sleep", unload)
+    await call(hass, FAN, "set_percentage", percentage=16)
+
+    assert transmitter.buttons == []

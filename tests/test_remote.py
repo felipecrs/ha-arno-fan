@@ -5,10 +5,14 @@ from typing import Any
 
 import pytest
 from pytest_homeassistant.components.radio_frequency.common import (
+    MockRadioFrequencyEntity,
     MockRadioFrequencyReceiverEntity,
 )
 
-from custom_components.arno_ultimate.command import ArnoUltimateButton as Button
+from custom_components.arno_ultimate.command import (
+    ArnoUltimateButton as Button,
+    ArnoUltimateCommand,
+)
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
@@ -220,3 +224,87 @@ async def test_receiver_unavailable(
 
     assert state(hass, REMOTE).state == STATE_UNAVAILABLE
     assert state(hass, FAN).state == STATE_OFF
+
+
+async def set_fan(hass: HomeAssistant, service: str, **data: Any) -> None:
+    """Call a service of the fan."""
+    await hass.services.async_call(
+        "fan", service, {"entity_id": FAN, **data}, blocking=True
+    )
+
+
+async def test_a_press_heard_while_sending_it(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    rf_entity: MockRadioFrequencyEntity,
+    rf_receiver: MockRadioFrequencyReceiverEntity,
+) -> None:
+    """Test that a press the receiver hears during the send counts once."""
+    await setup_integration()
+    await set_fan(hass, "turn_on")
+    send = rf_entity.async_send_command
+
+    heard: list[Button] = []
+
+    async def send_and_hear(command: ArnoUltimateCommand) -> None:
+        # Once, so that counting it twice fails instead of chasing the speed
+        if not heard:
+            heard.append(command.button)
+            rf_receiver._handle_received_signal(signal(command.button))
+        await send(command)
+
+    rf_entity.async_send_command = send_and_hear  # type: ignore[method-assign]
+    await set_fan(hass, "decrease_speed")
+
+    assert state(hass, FAN).attributes["percentage"] == 83
+    assert state(hass, REMOTE).state == STATE_UNKNOWN
+
+
+async def test_waits_after_the_remote_turned_the_fan_on(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    remote: Remote,
+    clock: FakeClock,
+) -> None:
+    """Test that the fan gets three seconds after the remote turned it on."""
+    await setup_integration()
+    await remote.press(Button.POWER)
+    on_at = clock.now
+
+    await set_fan(hass, "set_percentage", percentage=83)
+
+    assert transmitter.presses == [(on_at + 3, Button.DECREASE)]
+
+
+@pytest.mark.parametrize(
+    ("turn_off_after", "wait"),
+    [
+        pytest.param(False, 25, id="direction"),
+        pytest.param(True, 30, id="direction_then_off"),
+    ],
+)
+async def test_direction_on_the_remote_blocks_commands(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    remote: Remote,
+    clock: FakeClock,
+    turn_off_after: bool,
+    wait: int,
+) -> None:
+    """Test the wait after the remote changed direction, and overlapping waits."""
+    await setup_integration()
+    await remote.press(Button.POWER)
+    await remote.press(Button.DIRECTION)
+    changed_at = clock.now
+    if turn_off_after:
+        await remote.press(Button.POWER)
+    clock.now = changed_at + 10
+
+    await hass.services.async_call(
+        "light", "turn_on", {"entity_id": LIGHT}, blocking=True
+    )
+
+    assert transmitter.presses == [(changed_at + wait, Button.LIGHT)]

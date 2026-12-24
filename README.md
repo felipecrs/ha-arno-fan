@@ -76,10 +76,11 @@ To change the transmitter, receiver, power switch, or remote ID, or after renami
 ## Known limitations
 
 - Home Assistant can't tell what the fan is really doing. A press that gets lost, or a press on the remote that no receiver hears, leaves Home Assistant out of step. Turning the power switch off and on brings them back in step.
-- With a power switch, the state is reset when the switch reports that it's off, not when the mains power fails in between.
+- Home Assistant only knows that the fan lost power when the power switch turns off or becomes unavailable.
 - A receiver only hears the remote while it listens. BroadSniff listens during a capture window, which closes after a while without signals, so keep its **RF capture** switch on with an automation if you want to follow the remote all the time.
 - Signals that arrive right after Home Assistant sends the same button are taken as its own echo.
 - Presses on the remote while the fan is off don't change the speed or direction.
+- Presses of the same button on the remote less than a second apart count as one, so that a held button counts once.
 
 ## Troubleshooting
 
@@ -111,7 +112,7 @@ A press was lost, or someone used the remote while nothing listened to it.
 #### Resolution
 
 1. Turn the power switch off, wait a few seconds, and turn it on. The fan starts again with its light on and its motor off, and Home Assistant shows the same.
-2. Without a power switch, turn the fan and the light off with the remote, then use **Developer tools** to set them off in Home Assistant, or cut the power at the breaker.
+2. Without a power switch, or to keep the fan running, use the remote where the receiver doesn't hear it until the fan matches what Home Assistant shows.
 
 </details>
 

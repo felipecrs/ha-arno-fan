@@ -279,3 +279,121 @@ async def test_reconfigure(
     assert transmitter_entry is not None
     assert entry.unique_id == f"{transmitter_entry.id}_12"
     assert entity_registry.async_get(REMOTE) is None
+
+
+async def test_reconfigure_keeps_a_receiver_that_is_not_loaded(
+    hass: HomeAssistant,
+    entry_data: dict[str, Any],
+    setup_integration: Callable[[], Any],
+) -> None:
+    """Test that reconfiguring doesn't drop a receiver that is missing."""
+    entry_data[CONF_RECEIVER] = RECEIVER
+    entry = await setup_integration()
+
+    result = await entry.start_reconfigure_flow(hass)
+    assert CONF_RECEIVER in result["data_schema"].schema
+    result = await configure(
+        hass,
+        result,
+        {
+            CONF_TRANSMITTER: TRANSMITTER,
+            CONF_RECEIVER: RECEIVER,
+            CONF_REMOTE_ID: "EF",
+        },
+    )
+    result = await choose(hass, result, "retry")
+    assert result["step_id"] == "reconfigure"
+    result = await configure(
+        hass,
+        result,
+        {
+            CONF_TRANSMITTER: TRANSMITTER,
+            CONF_RECEIVER: RECEIVER,
+            CONF_REMOTE_ID: "EF",
+        },
+    )
+    result = await choose(hass, result, "finish")
+    await hass.async_block_till_done()
+
+    assert entry.data[CONF_RECEIVER] == RECEIVER
+
+
+async def test_reconfigure_to_a_fan_that_is_already_added(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Test that two entries can't end up as the same fan."""
+    entry = await setup_integration()
+    transmitter_entry = entity_registry.async_get(TRANSMITTER)
+    assert transmitter_entry is not None
+    MockConfigEntry(domain=DOMAIN, unique_id=f"{transmitter_entry.id}_12").add_to_hass(
+        hass
+    )
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await configure(
+        hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: "12"}
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_learned_fan_is_already_added(
+    hass: HomeAssistant,
+    rf_entity: MockRadioFrequencyEntity,
+    rf_receiver: MockRadioFrequencyReceiverEntity,
+    transmitter: Transmitter,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Test learning the ID of a fan that is already added."""
+    transmitter_entry = entity_registry.async_get(TRANSMITTER)
+    assert transmitter_entry is not None
+    MockConfigEntry(domain=DOMAIN, unique_id=f"{transmitter_entry.id}_5a").add_to_hass(
+        hass
+    )
+    result = await start(hass)
+    result = await configure(
+        hass,
+        result,
+        {
+            CONF_TRANSMITTER: TRANSMITTER,
+            CONF_RECEIVER: RECEIVER,
+            CONF_REMOTE_ID: "EF",
+        },
+    )
+    result = await choose(hass, result, "learn")
+    await asyncio.sleep(0)
+    rf_receiver._handle_received_signal(signal(Button.LIGHT, 0x5A))
+    await hass.async_block_till_done()
+    result = await hass.config_entries.flow.async_configure(result["flow_id"])
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_learn_with_a_receiver_that_disappeared(
+    hass: HomeAssistant,
+    rf_entity: MockRadioFrequencyEntity,
+    rf_receiver: MockRadioFrequencyReceiverEntity,
+    transmitter: Transmitter,
+) -> None:
+    """Test a receiver that is gone by the time of learning."""
+    result = await start(hass)
+    result = await configure(
+        hass,
+        result,
+        {
+            CONF_TRANSMITTER: TRANSMITTER,
+            CONF_RECEIVER: RECEIVER,
+            CONF_REMOTE_ID: "EF",
+        },
+    )
+    await rf_receiver.async_remove()
+
+    result = await choose(hass, result, "learn")
+    await hass.async_block_till_done()
+    result = await hass.config_entries.flow.async_configure(result["flow_id"])
+
+    assert result["step_id"] == "learn_failed"
