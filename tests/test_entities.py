@@ -369,6 +369,38 @@ async def test_power_cut_drops_queued_commands(
     assert_states(hass, STATE_OFF, STATE_OFF)
 
 
+async def test_power_cut_drops_a_queued_light(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_calls: list[ServiceCall],
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that a light asked for before a power cut doesn't restore power."""
+    await setup_integration()
+    await call(hass, FAN, "set_direction", direction="reverse")
+    switch_calls.clear()
+    queued: list[asyncio.Task[None]] = []
+
+    async def queue_then_cut(delay: float) -> None:
+        if not queued:
+            queued.append(hass.async_create_task(call(hass, LIGHT, "turn_on")))
+            for _ in range(10):
+                await asyncio.sleep(0)
+            hass.states.async_set(SWITCH, "off")
+        await clock.sleep(delay)
+
+    monkeypatch.setattr(
+        "custom_components.arno_ultimate.controller._sleep", queue_then_cut
+    )
+    await call(hass, FAN, "decrease_speed")
+    await queued[0]
+
+    assert switch_calls == []
+    assert_states(hass, STATE_OFF, STATE_OFF)
+
+
 @pytest.mark.parametrize(
     ("entity_id", "service", "data", "button", "delay"),
     [

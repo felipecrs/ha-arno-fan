@@ -179,8 +179,10 @@ class ArnoUltimateController:
             if ends > dt_util.utcnow():
                 self._async_set_timer(timer_hours, ends)
             else:
-                # The timer turned the fan off while Home Assistant was down
+                # The timer turned the fan off while Home Assistant was down,
+                # and it may still be coasting
                 self.fan_on = self.sleep = False
+                self._off_at = _now() - (dt_util.utcnow() - ends).total_seconds()
         self._async_notify()
 
     # Timer
@@ -466,6 +468,8 @@ class ArnoUltimateController:
                 lambda: self.fan_on and self.direction != direction,
             ):
                 self.direction = direction
+                # The remote may have started the sleep mode during the wait
+                self.sleep = False
                 self._inverting_until = _now() + DIRECTION_BLOCK
                 self._async_notify()
 
@@ -498,10 +502,14 @@ class ArnoUltimateController:
             if not go or (hours and not await self._async_ensure_fan_on(send, context)):
                 return
             while self._can_send and self.fan_on and self.timer_hours != hours:
-                if await self._async_press(
-                    ArnoUltimateButton.TIMER,
-                    send,
-                    lambda: self.fan_on and self.timer_hours != hours,
+                if (
+                    await self._async_press(
+                        ArnoUltimateButton.TIMER,
+                        send,
+                        lambda: self.fan_on and self.timer_hours != hours,
+                    )
+                    # The remote may have turned the fan off during the send
+                    and self.fan_on
                 ):
                     self._async_advance_timer()
                     self._async_notify()
@@ -515,6 +523,8 @@ class ArnoUltimateController:
             button, send, lambda: self.fan_on and (level - self.level) * step > 0
         ):
             self.level += step
+            # The remote may have started the sleep mode during the wait
+            self.sleep = False
             self._async_notify()
 
     async def _async_set_sleep(self, send: SendCommand, *, on: bool) -> None:
@@ -527,7 +537,8 @@ class ArnoUltimateController:
                 and (not on or self.direction == DIRECTION_FORWARD)
             ),
         ):
-            self.sleep = on
+            # The remote may have turned the fan off or reversed it during the send
+            self.sleep = on and self.fan_on and self.direction == DIRECTION_FORWARD
             self._async_notify()
 
     async def _async_set_light(self, send: SendCommand, *, on: bool) -> None:

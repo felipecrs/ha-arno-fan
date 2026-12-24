@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
-from .conftest import FAN, LIGHT, SWITCH, TIMER, Transmitter
+from .conftest import FAN, LIGHT, SWITCH, TIMER, FakeClock, Transmitter
 from .test_entities import assert_states, attributes, call
 
 pytestmark = pytest.mark.usefixtures("init_radio_frequency")
@@ -186,6 +186,26 @@ async def test_timer_off_leaves_a_stopped_fan(
     assert_states(hass, STATE_OFF, STATE_OFF)
 
 
+async def test_timer_off_doesnt_wait_for_a_coasting_fan(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+) -> None:
+    """Test that there is nothing to wait for when dropping the timer."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    clock.now += 10
+    asked_at = clock.now
+    transmitter.clear()
+
+    await select(hass, "off")
+
+    assert transmitter.buttons == []
+    assert clock.now == asked_at
+
+
 async def test_timer_runs_out(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
@@ -284,3 +304,37 @@ async def test_restore_timer(
     await pass_time(hass, freezer, timedelta(hours=1))
     assert_states(hass, STATE_OFF, STATE_OFF)
     assert timer(hass) == "off"
+
+
+async def test_timer_that_ran_out_during_a_restart_leaves_the_fan_coasting(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test that a fan the timer just stopped isn't turned on too soon."""
+    mock_restore_cache_with_extra_data(
+        hass,
+        [
+            (
+                State(FAN, STATE_ON),
+                {
+                    "is_on": True,
+                    "level": 3,
+                    "direction": "forward",
+                    "sleep": False,
+                    "timer_hours": 2,
+                    "timer_ends": (
+                        dt_util.utcnow() - timedelta(seconds=12)
+                    ).isoformat(),
+                },
+            )
+        ],
+    )
+    await setup_integration()
+    restored_at = clock.now
+
+    await call(hass, FAN, "turn_on")
+
+    assert transmitter.presses == [(restored_at + 13, Button.POWER)]

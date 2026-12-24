@@ -9,7 +9,7 @@
 The **Arno Ultimate** integration controls the Arno Ultimate Eco Energy ceiling fan and its light over radio frequency.
 It sends the same signals as the fan's remote through a [radio frequency transmitter](https://www.home-assistant.io/integrations/radio_frequency/) that Home Assistant already has, so it works locally, without a cloud.
 
-You get a fan with six speeds and both directions, and a light. With a radio frequency receiver, Home Assistant also follows the presses of the physical remote.
+You get a fan with six speeds, both directions, and a sleep preset, plus a light and a timer. With a radio frequency receiver, Home Assistant also follows the presses of the physical remote.
 
 > [!NOTE]
 > This is a community integration. It's not made or endorsed by Arno.
@@ -67,7 +67,7 @@ The fan reports nothing back, and its remote only toggles things and steps the s
 - **Sleep**: the fan only has it when it isn't exhausting, so asking for it in reverse fails. Setting a speed or reversing the direction leaves it first.
 - **Timer**: Home Assistant presses the timer button until the fan is at the time you chose, and takes the fan as off when that time is over.
 - **Waits**: presses are sent at least 1 second apart, and 3 seconds after turning the fan on. The light never waits for a fan that is slowing down. After you turn the fan off, it can be turned on again for 8 seconds, then only once 25 seconds have passed. A fan turned on again while it slows down takes about 10 seconds to run, and only the power button is pressed until then. After a change of direction, nothing is sent for 25 seconds. Commands you give meanwhile are sent when the wait ends.
-- **Power switch**: turning the switch off resets the fan to off, full speed, and forward. When power comes back, the light is on and the fan is off. Turning the fan on while unpowered turns the switch on and then the light off. Turning the light on while unpowered only turns the switch on. A switch that was on and stops reporting on or off for more than 3 seconds counts as turned off.
+- **Power switch**: turning the switch off resets the fan to off, full speed, and forward, without the sleep mode or a timer. When power comes back, the light is on and the fan is off. Turning the fan on while unpowered turns the switch on and then the light off. Turning the light on while unpowered only turns the switch on. A switch that was on and stops reporting on or off for more than 3 seconds counts as turned off.
 - **Unavailable**: the fan, the light, and the timer are unavailable while the transmitter or the power switch is.
 
 ## Reconfiguration
