@@ -12,7 +12,7 @@ from pytest_homeassistant.components.radio_frequency.common import (
 from custom_components.arno_fan.command import ArnoFanCommand
 from custom_components.arno_fan.models import ArnoFanButton as Button
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
 
 from .conftest import FAN, LIGHT, REMOTE, SWITCH, TIMER, FakeClock, Transmitter, signal
 from .test_entities import call
@@ -220,20 +220,116 @@ async def test_other_remotes_are_ignored(
     assert state(hass, REMOTE).state == STATE_UNKNOWN
 
 
-async def test_press_while_unpowered(
+async def test_light_press_while_unpowered(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_calls: list[ServiceCall],
+    transmitter: Transmitter,
+    remote: Remote,
+) -> None:
+    """Test that the light button turns the power on, which lights the fan."""
+    await setup_integration()
+
+    await remote.press(Button.LIGHT)
+
+    assert [call.data for call in switch_calls] == [{"entity_id": SWITCH}]
+    assert transmitter.buttons == []
+    assert state(hass, LIGHT).state == STATE_ON
+    assert state(hass, FAN).state == STATE_OFF
+    assert state(hass, REMOTE).attributes["event_type"] == "light"
+
+
+async def test_power_press_while_unpowered(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_calls: list[ServiceCall],
+    transmitter: Transmitter,
+    remote: Remote,
+) -> None:
+    """Test that the power button turns the power on and starts the fan."""
+    await setup_integration()
+
+    await remote.press(Button.POWER)
+
+    assert len(switch_calls) == 1
+    assert transmitter.buttons == [Button.LIGHT, Button.POWER]
+    assert state(hass, LIGHT).state == STATE_OFF
+    assert state(hass, FAN).state == STATE_ON
+
+
+@pytest.mark.parametrize(
+    "button",
+    [
+        Button.INCREASE,
+        Button.DECREASE,
+        Button.DIRECTION,
+        Button.SLEEP,
+        Button.TIMER,
+    ],
+)
+async def test_other_presses_while_unpowered(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_calls: list[ServiceCall],
+    transmitter: Transmitter,
+    remote: Remote,
+    button: Button,
+) -> None:
+    """Test that other buttons do nothing without power, but are reported."""
+    await setup_integration()
+
+    await remote.press(button)
+
+    assert switch_calls == []
+    assert transmitter.buttons == []
+    assert state(hass, FAN).state == STATE_OFF
+    assert state(hass, REMOTE).attributes["event_type"] == button
+
+
+@pytest.mark.parametrize("switch_state", [STATE_UNAVAILABLE, STATE_UNKNOWN])
+async def test_press_without_a_power_switch_to_reach(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_calls: list[ServiceCall],
+    transmitter: Transmitter,
+    remote: Remote,
+    switch_state: str,
+) -> None:
+    """Test that nothing is done while the switch can't be turned on."""
+    await setup_integration()
+    hass.states.async_set(SWITCH, switch_state)
+    await hass.async_block_till_done()
+
+    await remote.press(Button.LIGHT)
+    await remote.press(Button.POWER)
+
+    assert switch_calls == []
+    assert transmitter.buttons == []
+
+
+@pytest.mark.parametrize(
+    ("button", "entity_id"), [(Button.LIGHT, LIGHT), (Button.POWER, FAN)]
+)
+async def test_press_again_while_the_fan_starts(
     hass: HomeAssistant,
     with_switch: None,
     setup_integration: Callable[[], Any],
     remote: Remote,
+    button: Button,
+    entity_id: str,
 ) -> None:
-    """Test that an unpowered fan ignores the remote, which is still reported."""
+    """Test that pressing again before the fan takes it doesn't turn it off."""
     await setup_integration()
-    assert hass.states.get(SWITCH)
+    hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
 
-    await remote.press(Button.LIGHT)
+    await remote.press(button, after=0.5)
 
-    assert state(hass, LIGHT).state == STATE_OFF
-    assert state(hass, REMOTE).attributes["event_type"] == "light"
+    assert state(hass, entity_id).state == STATE_ON
 
 
 async def test_receiver_unavailable(

@@ -4,6 +4,7 @@ With an RF receiver, presses of the physical remote show up as events and keep
 the fan and the light up to date.
 """
 
+from functools import partial
 from typing import override
 
 from homeassistant.components.event import (
@@ -14,6 +15,7 @@ from homeassistant.components.event import (
 from homeassistant.components.radio_frequency import (
     RadioFrequencyReceivedSignal,
     RadioFrequencyReceiverConsumerEntity,
+    async_send_command,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -21,7 +23,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import ArnoFanConfigEntry
 from .command import decode_button
-from .const import CONF_RECEIVER, DOMAIN
+from .const import CONF_RECEIVER, CONF_TRANSMITTER, DOMAIN
 from .entity import device_info
 
 PARALLEL_UPDATES = 0
@@ -58,6 +60,7 @@ class ArnoFanRemote(RadioFrequencyReceiverConsumerEntity, EventEntity):
             button.value for button in self._controller.model.buttons
         ]
         self._rf_receiver_entity_id = entry.data[CONF_RECEIVER]
+        self._transmitter = entry.data[CONF_TRANSMITTER]
         self._attr_device_info = device_info(entry)
         self._attr_unique_id = entry.entry_id
 
@@ -67,7 +70,9 @@ class ArnoFanRemote(RadioFrequencyReceiverConsumerEntity, EventEntity):
         button = decode_button(
             signal.timings, self._controller.model, self._controller.remote_id
         )
-        if button is None or not self._controller.async_handle_press(button):
+        # For a press that turns the fan's power on
+        send = partial(async_send_command, self.hass, self._transmitter)
+        if button is None or not self._controller.async_handle_press(button, send):
             return
         self._trigger_event(button.value)
         self.async_write_ha_state()

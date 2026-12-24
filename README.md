@@ -86,8 +86,29 @@ The fan reports nothing back, and apart from the sleep button its remote only to
 - **Sleep**: a breeze below the first speed. Setting a speed or changing the direction leaves it, and the fan stays in it when you turn it off and on. The fan only sleeps running forward, so choosing **Sleep** in reverse also turns it forward. The `fan.set_preset_mode` action presses the button even when Home Assistant already shows **Sleep**, which brings a fan that is at another speed back in step.
 - **Timer**: Home Assistant presses the timer button until the fan is at the time you chose, and takes the fan as off when that time is over.
 - **Waits**: presses are sent at least 1 second apart, and 3 seconds after turning the fan on. The light never waits for a fan that is slowing down. After you turn the fan off, it can be turned on again for 8 seconds, then only once 25 seconds have passed. A fan turned on again while it slows down takes about 10 seconds to run, and only the power button is pressed until then. After the direction changes, nothing is sent for 25 seconds. Commands you give meanwhile are sent when the wait ends.
-- **Power switch**: turning the switch off resets the fan to off, full speed, and forward, without the sleep mode or a timer. When power comes back, the light is on and the fan is off. Turning the fan on while unpowered turns the switch on and then the light off. Turning the light on while unpowered only turns the switch on. A switch that was on and stops reporting on or off for more than 3 seconds counts as turned off.
+- **Power switch**: turning the switch off resets the fan to off, full speed, and forward, without the sleep mode or a timer. When power comes back, the light is on and the fan is off. Turning the fan on while unpowered turns the switch on and then the light off. Turning the light on while unpowered only turns the switch on. With a receiver, the remote does the same: while the switch is off, its light button turns it on, and its power button turns it on and starts the fan. A switch that was on and stops reporting on or off for more than 3 seconds counts as turned off.
 - **Unavailable**: the fan, the light, and the timer are unavailable while the transmitter or the power switch is.
+
+## Examples
+
+### Keeping BroadSniff listening
+
+[BroadSniff](https://github.com/DAB-LABS/BroadSniff) stops listening when its capture window closes. On the Broadlink's device page in BroadSniff, set **Capture window** to 60 seconds. Then, create an [automation](https://www.home-assistant.io/docs/automation/) that opens a new window when one closes, with the entity ID of your **RF capture** switch:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: switch.broadlink_rf_capture
+    to: "off"
+  - trigger: homeassistant
+    event: start
+actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.broadlink_rf_capture
+```
+
+A press between two windows is missed. Since the Broadlink then listens all the time, turn the automation off before you [teach it codes](https://www.home-assistant.io/integrations/broadlink/#learning-commands).
 
 ## Reconfiguration
 
@@ -105,7 +126,7 @@ To change the transmitter, receiver, power switch, or remote code, or after rena
   - The sleep and timer buttons do nothing while the fan is off.
 - Home Assistant can't tell what the fan is really doing. A press that gets lost, or a press on the remote that no receiver hears, leaves Home Assistant out of step. Turning the power switch off and on brings them back in step.
 - Home Assistant only knows that the fan lost power when the power switch turns off or becomes unavailable.
-- A receiver only hears the remote while it listens. BroadSniff listens during a capture window, which closes after a while without signals, so keep its **RF capture** switch on with an automation if you want to follow the remote all the time.
+- A receiver only hears the remote while it listens. BroadSniff listens during a capture window of 60 seconds at most, so to follow the remote all the time, see [Keeping BroadSniff listening](#keeping-broadsniff-listening).
 - Signals that arrive right after Home Assistant sends the same button are taken as its own echo.
 - Presses on the remote while the fan is off don't change the speed or direction.
 - Presses of the same button on the remote less than a second apart count as one, so that a held button counts once.

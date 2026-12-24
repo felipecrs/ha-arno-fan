@@ -93,6 +93,8 @@ class ArnoFanController:
         # Keeps fan commands in order while they wait without the lock
         self._fan_lock = asyncio.Lock()
         self._ready_at = 0.0
+        # Until when a fan that was just given power is starting
+        self._booted_at = 0.0
         self._inverting_until = 0.0
         self._starting_until = 0.0
         self._off_at = -math.inf
@@ -250,7 +252,7 @@ class ArnoFanController:
         if self.powered is False:
             # The fan comes on with the light lit and the motor stopped
             self.light_on = True
-            self._ready_at = _now() + self.model.power_on_delay
+            self._ready_at = self._booted_at = _now() + self.model.power_on_delay
         self.powered = True
         self._powered_event.set()
 
@@ -264,7 +266,7 @@ class ArnoFanController:
         self.direction = DIRECTION_FORWARD
         self._async_set_timer(0)
         self._restorable = False
-        self._inverting_until = self._starting_until = 0.0
+        self._booted_at = self._inverting_until = self._starting_until = 0.0
         self._off_at = -math.inf
         self._powered_event.clear()
 
@@ -554,7 +556,7 @@ class ArnoFanController:
     # What the remote did
 
     @callback
-    def async_handle_press(self, button: ArnoFanButton) -> bool:
+    def async_handle_press(self, button: ArnoFanButton, send: SendCommand) -> bool:
         """Follow a press of the remote. Return False if it wasn't one."""
         now = _now()
         if now - self._sent_at.get(button, -ECHO_WINDOW) < ECHO_WINDOW:
@@ -563,7 +565,15 @@ class ArnoFanController:
         self._heard_at[button] = now
         if now - heard_at < REPEAT_WINDOW:
             return False
-        if self.powered is False:
+        # A fan without power, or still starting, doesn't take the press
+        booting = now < self._booted_at
+        if booting or self.powered is False:
+            # A switch that is unavailable can't be turned on
+            if booting or (
+                self.power_switch
+                and self.hass.states.is_state(self.power_switch, STATE_OFF)
+            ):
+                self._async_do_for_fan(button, send)
             return True
 
         match button:
@@ -593,3 +603,19 @@ class ArnoFanController:
                 self._inverting_until = now + self.model.direction_block
         self._async_notify()
         return True
+
+    @callback
+    def _async_do_for_fan(self, button: ArnoFanButton, send: SendCommand) -> None:
+        """Do what a press asked of a fan that didn't take it.
+
+        The light and power buttons only ask for something that is off to come
+        on, so that is what is done, turning the power switch on first.
+        """
+        match button:
+            case ArnoFanButton.LIGHT:
+                command = self.async_turn_light_on(send, None)
+            case ArnoFanButton.POWER:
+                command = self.async_turn_fan_on(send, None)
+            case _:
+                return
+        self.hass.async_create_task(command)
