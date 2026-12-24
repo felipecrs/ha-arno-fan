@@ -1,0 +1,60 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "semanticCommits": "enabled",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true
+  },
+  "packageRules": [
+    {
+      "description": "Bump the Python floor by hand, together with hacs.json",
+      "matchDepTypes": [
+        "requires-python"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Bump by hand: they match the minimum Home Assistant version in hacs.json",
+      "matchPackageNames": [
+        "pytest-homeassistant",
+        "rf-protocols"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Automerge non-major dev updates",
+      "matchDepTypes": [
+        "dependency-groups",
+        "action"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "automerge": true
+    },
+    {
+      "matchDepTypes": [
+        "dependency-groups"
+      ],
+      "semanticCommitType": "build",
+      "semanticCommitScope": "deps-dev"
+    },
+    {
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
+      ],
+      "semanticCommitType": "build",
+      "semanticCommitScope": "deps-dev"
+    },
+    {
+      "matchDepTypes": [
+        "action"
+      ],
+      "semanticCommitType": "ci"
+    }
+  ]
+}
