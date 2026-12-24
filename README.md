@@ -1,0 +1,125 @@
+<!-- ha-marketplace:exclude-start -->
+<p align="center">
+  <img alt="" src="custom_components/arno_ultimate/brand/icon.png" width="128">
+</p>
+<!-- ha-marketplace:exclude-end -->
+
+# Arno Ultimate for Home Assistant
+
+The **Arno Ultimate** integration controls the Arno Ultimate Eco Energy ceiling fan and its light over radio frequency.
+It sends the same signals as the fan's remote through a [radio frequency transmitter](https://www.home-assistant.io/integrations/radio_frequency/) that Home Assistant already has, so it works locally, without a cloud.
+
+You get a fan with six speeds and both directions, and a light. With a radio frequency receiver, Home Assistant also follows the presses of the physical remote.
+
+> [!NOTE]
+> This is a community integration. It's not made or endorsed by Arno.
+
+## Prerequisites
+
+- A radio frequency transmitter in Home Assistant that sends on 433.92 MHz, such as a [Broadlink RM4 Pro](https://www.home-assistant.io/integrations/broadlink/) or an [ESPHome RF proxy](https://esphome.io/components/radio_frequency/), within range of the fan.
+- Optional: a radio frequency receiver, such as [BroadSniff](https://github.com/DAB-LABS/BroadSniff) for an RM4 Pro, to follow the physical remote.
+- Optional: a switch that cuts all power to the fan, such as a relay in the wall.
+
+<!-- ha-marketplace:exclude-start -->
+## Installation
+
+Install the integration from the Marketplace. Once it's installed, Home Assistant starts the setup.
+
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=felipecrs&repository=ha-arno-ultimate&category=integration)
+<!-- ha-marketplace:exclude-end -->
+
+## Configuration
+
+1. Go to **Settings** > **Devices & services**.
+2. In the bottom right corner, select **Add integration**.
+3. From the list, select **Arno Ultimate**.
+4. Enter the following, and select **Submit**.
+
+| Field | Description |
+| --- | --- |
+| **Radio frequency transmitter** | The transmitter that sends the commands to the fan. |
+| **Radio frequency receiver** | Optional. A receiver that hears the fan's remote. |
+| **Power switch** | Optional. A switch that cuts all power to the fan. |
+| **Remote ID** | The first byte the remote sends, in hexadecimal. The Ultimate Eco Energy remote uses `0xEF`. |
+
+Home Assistant then toggles the fan's light twice, so you can check that the signals reach it. If the power switch is off, it turns it on first.
+If the light doesn't react and you chose a receiver, select **Learn the ID from the remote** and press a button on the remote.
+
+## Supported functionality
+
+### Entities
+
+| Entity | Description |
+| --- | --- |
+| **Fan** | Turns the fan on and off, with six speeds and forward or reverse. |
+| **Light** | Turns the fan's light on and off. |
+| **Remote** | With a receiver, an event for each press of the physical remote: light, power, speed up, speed down, and direction. |
+
+### Behavior
+
+The fan reports nothing back, and its remote only toggles things and steps the speed, so Home Assistant keeps the state it expects the fan to be in.
+
+- **Speed**: Home Assistant gets there one press at a time, and the fan keeps it while off.
+- **Direction and speed while off**: setting one turns the fan on first.
+- **Waits**: presses are sent at least 1 second apart, and 3 seconds after turning the fan on. After you turn the fan off, presses are still sent for 8 seconds, then none until 25 seconds have passed. After a change of direction, none is sent for 25 seconds. Commands you give meanwhile are sent when the wait ends.
+- **Power switch**: turning the switch off resets the fan to off, full speed, and forward. When power comes back, the light is on and the fan is off. Turning the fan on while unpowered turns the switch on and then the light off. Turning the light on while unpowered only turns the switch on. A switch that was on and becomes unavailable for more than 3 seconds counts as turned off.
+- **Unavailable**: the fan and the light are unavailable while the transmitter or the power switch is.
+
+## Reconfiguration
+
+To change the transmitter, receiver, power switch, or remote ID, or after renaming one of those entities:
+
+1. Go to **Settings** > **Devices & services** and select **Arno Ultimate**.
+2. Select the three dots ⋮ menu next to the entry, and select **Reconfigure**.
+3. Make your changes, and select **Submit**.
+
+## Known limitations
+
+- Home Assistant can't tell what the fan is really doing. A press that gets lost, or a press on the remote that no receiver hears, leaves Home Assistant out of step. Turning the power switch off and on brings them back in step.
+- With a power switch, the state is reset when the switch reports that it's off, not when the mains power fails in between.
+- A receiver only hears the remote while it listens. BroadSniff listens during a capture window, which closes after a while without signals, so keep its **RF capture** switch on with an automation if you want to follow the remote all the time.
+- Signals that arrive right after Home Assistant sends the same button are taken as its own echo.
+- Presses on the remote while the fan is off don't change the speed or direction.
+
+## Troubleshooting
+
+When you [report an issue](https://github.com/felipecrs/ha-arno-ultimate/issues), attach the diagnostics of the integration.
+To download them, go to **Settings** > **Devices & services** and select **Arno Ultimate**. Then, select the three dots ⋮ menu next to the entry, and select **Download diagnostics**.
+
+<details>
+<summary>The fan or the light doesn't react</summary>
+
+#### Description
+
+The signal doesn't reach the fan, or the remote uses another ID.
+
+#### Resolution
+
+1. Move the transmitter closer to the fan.
+2. Check that the fan has power.
+3. Reconfigure the integration. If you have a receiver, select **Learn the ID from the remote**.
+
+</details>
+
+<details>
+<summary>Home Assistant shows the wrong state</summary>
+
+#### Description
+
+A press was lost, or someone used the remote while nothing listened to it.
+
+#### Resolution
+
+1. Turn the power switch off, wait a few seconds, and turn it on. The fan starts again with its light on and its motor off, and Home Assistant shows the same.
+2. Without a power switch, turn the fan and the light off with the remote, then use **Developer tools** to set them off in Home Assistant, or cut the power at the breaker.
+
+</details>
+
+## Removing the integration
+
+This integration follows standard integration removal. No extra steps are required.
+
+1. Go to **Settings** > **Devices & services** and select **Arno Ultimate**.
+2. Select the three dots ⋮ menu next to the entry, and select **Delete**.
+
+To also remove the files of the integration, uninstall it in the Marketplace.
