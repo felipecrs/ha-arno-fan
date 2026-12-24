@@ -1,0 +1,10 @@
+{
+  "codeowners": [],
+  "config_flow": false,
+  "dependencies": [],
+  "documentation": "",
+  "domain": "arno_ultimate",
+  "iot_class": "assumed_state",
+  "name": "Arno Ultimate Fan",
+  "version": "1.0.0"
+}
