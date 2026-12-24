@@ -3,10 +3,8 @@
 import base64
 
 import pytest
-from pytest_homeassistant.common import load_json_object_fixture
 
 from custom_components.arno_fan.command import ArnoFanCommand
-from custom_components.arno_fan.const import DOMAIN
 from custom_components.arno_fan.models import ULTIMATE_VX10, ArnoFanButton
 from script.decode import main
 
@@ -16,28 +14,30 @@ _TIMINGS = ArnoFanCommand(
 _LIGHT = "ID 0xEB (levers up: 2), button 0x55 (light)"
 
 
-def test_one_frame_broadlink_code(capsys: pytest.CaptureFixture[str]) -> None:
-    """Test a learned code that holds one frame, starting inside it."""
+@pytest.mark.parametrize(
+    ("byte_1", "carrier"),
+    [
+        # A learned code that is sent 6 more times
+        pytest.param(6, b"", id="learned"),
+        # What an RM4 Pro captures: 433.92 MHz ahead of the pulses
+        pytest.param(0xC0, (433920).to_bytes(4, "little"), id="captured"),
+    ],
+)
+def test_one_frame_broadlink_code(
+    byte_1: int, carrier: bytes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Test a code that holds one frame, starting inside it."""
     frame = _TIMINGS[1:49]
     pulses = b"".join(
         b"\x00" + units.to_bytes(2, "big") if units > 255 else bytes([units])
         for units in (round(abs(t) * 269 / 8192) for t in frame[20:] + frame[:20])
     )
-    # RF 433 MHz, sent 6 more times
-    packet = bytes([0xB2, 6]) + len(pulses).to_bytes(2, "little") + pulses
+    length = (len(carrier) + len(pulses)).to_bytes(2, "little")
+    packet = bytes([0xB2, byte_1]) + length + carrier + pulses
 
     main(["b64:" + base64.b64encode(packet).decode()])
 
     assert capsys.readouterr().out == f"1: {_LIGHT}, 1 frames\n"
-
-
-def test_captured_code(capsys: pytest.CaptureFixture[str]) -> None:
-    """Test a capture that has the carrier before its pulses."""
-    main([load_json_object_fixture("learned_codes.json", DOMAIN)["power"]])
-
-    assert capsys.readouterr().out == (
-        "1: ID 0xEF (levers up: none), button 0xAA (power), 7 frames\n"
-    )
 
 
 def test_esphome_log(capsys: pytest.CaptureFixture[str]) -> None:
