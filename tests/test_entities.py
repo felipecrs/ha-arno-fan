@@ -175,12 +175,22 @@ async def test_waits_after_turning_off(
     assert transmitter.presses[-1][0] == off_at + 28
 
 
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [
+        pytest.param("turn_on", {}, id="turn_on"),
+        pytest.param("increase_speed", {}, id="speed"),
+        pytest.param("set_direction", {"direction": "reverse"}, id="direction"),
+    ],
+)
 async def test_light_goes_ahead_of_a_waiting_fan(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
     transmitter: Transmitter,
     clock: FakeClock,
     monkeypatch: pytest.MonkeyPatch,
+    service: str,
+    data: dict[str, Any],
 ) -> None:
     """Test that the light doesn't queue behind a command waiting for the fan."""
     await setup_integration()
@@ -201,12 +211,159 @@ async def test_light_goes_ahead_of_a_waiting_fan(
     monkeypatch.setattr(
         "custom_components.arno_ultimate.controller._sleep", ask_for_light
     )
-    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, service, **data)
 
-    assert transmitter.presses == [
+    assert transmitter.presses[:2] == [
         (off_at + 10, Button.LIGHT),
         (off_at + 25, Button.POWER),
     ]
+
+
+async def test_light_goes_ahead_when_a_press_slips_into_the_wait(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test a fan asked for in time, whose press can only go out too late."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    off_at = transmitter.presses[-1][0]
+    clock.now = off_at + 7.5
+    await call(hass, LIGHT, "turn_on")
+    clock.now = off_at + 7.6
+    transmitter.clear()
+    asked: list[bool] = []
+
+    async def ask_for_light(delay: float) -> None:
+        if not asked:
+            asked.append(True)
+            async with asyncio.timeout(1):
+                await call(hass, LIGHT, "turn_off")
+        await clock.sleep(delay)
+
+    monkeypatch.setattr(
+        "custom_components.arno_ultimate.controller._sleep", ask_for_light
+    )
+    await call(hass, FAN, "turn_on")
+
+    assert transmitter.presses == [
+        (off_at + 8.5, Button.LIGHT),
+        (off_at + 25, Button.POWER),
+    ]
+
+
+async def test_fan_commands_keep_their_order(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that turning off isn't lost while turning on waits."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    off_at = transmitter.presses[-1][0]
+    clock.now = off_at + 10
+    transmitter.clear()
+    turned_off: list[asyncio.Task[None]] = []
+
+    async def ask_to_turn_off(delay: float) -> None:
+        if not turned_off:
+            turned_off.append(hass.async_create_task(call(hass, FAN, "turn_off")))
+        await clock.sleep(delay)
+
+    monkeypatch.setattr(
+        "custom_components.arno_ultimate.controller._sleep", ask_to_turn_off
+    )
+    await call(hass, FAN, "turn_on")
+    await turned_off[0]
+
+    assert transmitter.presses == [
+        (off_at + 25, Button.POWER),
+        (off_at + 28, Button.POWER),
+    ]
+    assert_states(hass, STATE_OFF, STATE_OFF)
+
+
+async def test_light_is_free_once_a_restarted_fan_is_off_again(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+) -> None:
+    """Test that turning off ends the wait for a fan to run."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    clock.now += 5
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    off_at = transmitter.presses[-1][0]
+
+    await call(hass, LIGHT, "turn_on")
+
+    assert transmitter.presses[-1] == (off_at + 1, Button.LIGHT)
+
+
+async def test_power_cycle_ends_the_direction_wait(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+) -> None:
+    """Test that a fan that lost power isn't inverting anymore."""
+    await setup_integration()
+    await call(hass, FAN, "set_direction", direction="reverse")
+    hass.states.async_set(SWITCH, "off")
+    hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
+    powered_at = clock.now
+
+    await call(hass, LIGHT, "turn_off")
+
+    assert transmitter.presses[-1] == (powered_at + 1, Button.LIGHT)
+
+
+async def test_power_cut_drops_queued_commands(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    switch_calls: list[ServiceCall],
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that a command queued behind a waiting one doesn't restore power."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    clock.now += 9
+    transmitter.clear()
+    switch_calls.clear()
+    queued: list[asyncio.Task[None]] = []
+
+    async def queue_then_cut(delay: float) -> None:
+        if not queued:
+            queued.append(hass.async_create_task(call(hass, FAN, "turn_on")))
+            for _ in range(10):
+                await asyncio.sleep(0)
+            hass.states.async_set(SWITCH, "off")
+        await clock.sleep(delay)
+
+    monkeypatch.setattr(
+        "custom_components.arno_ultimate.controller._sleep", queue_then_cut
+    )
+    await call(hass, FAN, "turn_on")
+    await queued[0]
+
+    assert transmitter.buttons == []
+    assert switch_calls == []
+    assert_states(hass, STATE_OFF, STATE_OFF)
 
 
 @pytest.mark.parametrize(
