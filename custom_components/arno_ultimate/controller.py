@@ -26,7 +26,7 @@ from homeassistant.core import (
     HomeAssistant,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_point_in_utc_time,
@@ -391,6 +391,15 @@ class ArnoUltimateController:
             self._starting_until = now + RESTART_DELAY
         self._off_at = -math.inf
 
+    @callback
+    def _async_set_sleep(self) -> None:
+        """Record that a press of the sleep button put a running fan to sleep."""
+        if self.direction == DIRECTION_REVERSE:
+            # The fan stops and turns forward again before it sleeps
+            self.direction = DIRECTION_FORWARD
+            self._inverting_until = _now() + DIRECTION_BLOCK
+        self.level = SLEEP_LEVEL
+
     # What the entities ask for
 
     async def async_turn_light_on(
@@ -461,17 +470,13 @@ class ArnoUltimateController:
         async with self._async_turn(fan=True, turns_on=True) as go:
             if not go or not await self._async_ensure_fan_on(send, context):
                 return
-            # What the direction button does in the sleep mode is unknown, and
-            # there is none when exhausting, so leave it first
-            if self.sleep and self.direction != direction:
-                await self._async_step_speed(1, send)
             if await self._async_press(
                 ArnoUltimateButton.DIRECTION,
                 send,
                 lambda: self.fan_on and self.direction != direction,
             ):
                 self.direction = direction
-                # The remote may have started the sleep mode during the wait
+                # The sleep mode ends at the first speed
                 self.level = max(self.level, 1)
                 self._inverting_until = _now() + DIRECTION_BLOCK
                 self._async_notify()
@@ -479,22 +484,10 @@ class ArnoUltimateController:
     async def async_start_sleep(
         self, send: SendCommand, context: Context | None
     ) -> None:
-        """Turn the fan on in its sleep mode, which it has only when not exhausting."""
-        self._async_check_can_sleep()
+        """Turn the fan on in its sleep mode."""
         async with self._async_turn(fan=True, turns_on=True) as go:
-            if not go:
-                return
-            # The remote may have changed the direction meanwhile
-            self._async_check_can_sleep()
-            if await self._async_ensure_fan_on(send, context):
+            if go and await self._async_ensure_fan_on(send, context):
                 await self._async_start_sleep(send)
-
-    @callback
-    def _async_check_can_sleep(self) -> None:
-        if self.direction == DIRECTION_REVERSE:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="sleep_needs_forward"
-            )
 
     async def async_set_timer(
         self, hours: int, send: SendCommand, context: Context | None
@@ -533,15 +526,13 @@ class ArnoUltimateController:
     async def _async_start_sleep(self, send: SendCommand) -> None:
         # The one button that neither toggles nor steps, so it is pressed even if
         # the fan is expected to be in the sleep mode already
-        if await self._async_press(
-            ArnoUltimateButton.SLEEP,
-            send,
-            lambda: self.fan_on and self.direction == DIRECTION_FORWARD,
+        if (
+            await self._async_press(ArnoUltimateButton.SLEEP, send, lambda: self.fan_on)
+            # The remote may have turned the fan off during the send
+            and self.fan_on
         ):
-            # The remote may have turned the fan off or reversed it during the send
-            if self.fan_on and self.direction == DIRECTION_FORWARD:
-                self.level = SLEEP_LEVEL
-                self._async_notify()
+            self._async_set_sleep()
+            self._async_notify()
 
     async def _async_set_light(self, send: SendCommand, *, on: bool) -> None:
         if await self._async_press(
@@ -590,14 +581,12 @@ class ArnoUltimateController:
             # Neither speed 1 nor the sleep mode below it goes lower
             case ArnoUltimateButton.DECREASE if self.fan_on and self.level > 1:
                 self.level -= 1
-            case ArnoUltimateButton.SLEEP if (
-                self.fan_on and self.direction == DIRECTION_FORWARD
-            ):
-                self.level = SLEEP_LEVEL
+            case ArnoUltimateButton.SLEEP if self.fan_on:
+                self._async_set_sleep()
             case ArnoUltimateButton.TIMER if self.fan_on:
                 self._async_advance_timer()
             case ArnoUltimateButton.DIRECTION if self.fan_on:
-                # There is no sleep mode when exhausting
+                # The sleep mode ends at the first speed
                 self.level = max(self.level, 1)
                 self.direction = (
                     DIRECTION_REVERSE

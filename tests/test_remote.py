@@ -15,7 +15,6 @@ from custom_components.arno_ultimate.command import (
 )
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
 
 from .conftest import FAN, LIGHT, REMOTE, SWITCH, TIMER, FakeClock, Transmitter, signal
 from .test_entities import call
@@ -383,60 +382,32 @@ async def test_speed_down_at_the_first_speed(
     assert (attributes["preset_mode"], attributes["percentage"]) == (None, 16)
 
 
-@pytest.mark.parametrize(
-    ("service", "data", "sending", "heard", "presses", "percentage"),
-    [
-        pytest.param(
-            "set_percentage",
-            {"percentage": 83},
-            Button.DECREASE,
-            Button.SLEEP,
-            # Five speeds up from the sleep mode reach the one asked for
-            [Button.POWER, Button.DECREASE] + [Button.INCREASE] * 5,
-            83,
-            id="sleep_during_speed_down",
-        ),
-        pytest.param(
-            "set_preset_mode",
-            {"preset_mode": "sleep"},
-            Button.SLEEP,
-            Button.DIRECTION,
-            [Button.POWER, Button.SLEEP],
-            100,
-            id="reversed_during_sleep",
-        ),
-    ],
-)
-async def test_heard_while_sending(
+async def test_sleep_heard_while_sending(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
     transmitter: Transmitter,
     rf_entity: MockRadioFrequencyEntity,
     rf_receiver: MockRadioFrequencyReceiverEntity,
-    service: str,
-    data: dict[str, Any],
-    sending: Button,
-    heard: Button,
-    presses: list[Button],
-    percentage: int,
 ) -> None:
-    """Test a press of the remote heard while another button is being sent."""
+    """Test that the speeds are counted from a sleep heard during a speed press."""
     await setup_integration()
     await set_fan(hass, "turn_on")
     send = rf_entity.async_send_command
-    pending = [heard]
+    pending = [Button.SLEEP]
 
     async def send_and_hear(command: ArnoUltimateCommand) -> None:
-        if command.button is sending and pending:
+        if command.button is Button.DECREASE and pending:
             rf_receiver._handle_received_signal(signal(pending.pop()))
         await send(command)
 
     rf_entity.async_send_command = send_and_hear  # type: ignore[method-assign]
-    await set_fan(hass, service, **data)
+    await set_fan(hass, "set_percentage", percentage=83)
 
-    assert transmitter.buttons == presses
-    attributes = state(hass, FAN).attributes
-    assert (attributes["preset_mode"], attributes["percentage"]) == (None, percentage)
+    # Five speeds up from the sleep mode reach the one asked for
+    assert (
+        transmitter.buttons == [Button.POWER, Button.DECREASE] + [Button.INCREASE] * 5
+    )
+    assert state(hass, FAN).attributes["percentage"] == 83
 
 
 @pytest.mark.parametrize(
@@ -467,19 +438,27 @@ async def test_presses_in_sleep(
     assert attributes["percentage"] == percentage
 
 
-async def test_no_sleep_press_while_exhausting(
+async def test_sleep_press_while_exhausting(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
     remote: Remote,
+    clock: FakeClock,
 ) -> None:
-    """Test that the sleep button does nothing while exhausting."""
+    """Test that the sleep button turns an exhausting fan forward and to sleep."""
     await setup_integration()
     await remote.press(Button.POWER)
     await remote.press(Button.DIRECTION)
 
-    await remote.press(Button.SLEEP)
+    await remote.press(Button.SLEEP, after=30)
+    slept_at = clock.now
 
-    assert state(hass, FAN).attributes["preset_mode"] is None
+    attributes = state(hass, FAN).attributes
+    assert (attributes["direction"], attributes["preset_mode"]) == ("forward", "sleep")
+
+    await set_fan(hass, "increase_speed")
+
+    assert transmitter.presses == [(slept_at + 25, Button.INCREASE)]
 
 
 def hear_during_a_wait(
@@ -592,28 +571,6 @@ async def test_off_heard_between_timer_presses(
     assert state(hass, TIMER).state == "off"
 
 
-async def test_reversed_while_sleep_waits(
-    hass: HomeAssistant,
-    setup_integration: Callable[[], Any],
-    transmitter: Transmitter,
-    rf_receiver: MockRadioFrequencyReceiverEntity,
-    clock: FakeClock,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Test that sleep fails if the remote reverses the fan before its turn."""
-    await setup_integration()
-    await set_fan(hass, "turn_on")
-    await set_fan(hass, "turn_off")
-    clock.now += 10
-    transmitter.clear()
-    hear_during_a_wait(monkeypatch, rf_receiver, clock, Button.POWER, Button.DIRECTION)
-
-    with pytest.raises(ServiceValidationError):
-        await set_fan(hass, "set_preset_mode", preset_mode="sleep")
-
-    assert transmitter.buttons == []
-
-
 async def test_reversed_before_the_sleep_press(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
@@ -622,11 +579,12 @@ async def test_reversed_before_the_sleep_press(
     clock: FakeClock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Test that sleep isn't pressed on a fan the remote reversed meanwhile."""
+    """Test that sleep turns forward a fan the remote reversed meanwhile."""
     await setup_integration()
     hear_during_a_wait(monkeypatch, rf_receiver, clock, Button.DIRECTION)
 
     await set_fan(hass, "set_preset_mode", preset_mode="sleep")
 
-    assert transmitter.buttons == [Button.POWER]
-    assert state(hass, FAN).attributes["preset_mode"] is None
+    assert transmitter.buttons == [Button.POWER, Button.SLEEP]
+    attributes = state(hass, FAN).attributes
+    assert (attributes["direction"], attributes["preset_mode"]) == ("forward", "sleep")

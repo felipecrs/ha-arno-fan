@@ -124,9 +124,6 @@
   "exceptions": {
     "power_switch_not_on": {
       "message": "O interruptor de energia {entity_id} não ligou."
-    },
-    "sleep_needs_forward": {
-      "message": "O ventilador não tem o modo dormir na exaustão. Mude o sentido para frente primeiro."
     }
   }
 }

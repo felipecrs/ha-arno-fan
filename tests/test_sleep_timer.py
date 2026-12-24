@@ -14,7 +14,6 @@ from pytest_homeassistant.common import (
 from custom_components.arno_ultimate.command import ArnoUltimateButton as Button
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant, State
-from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from .conftest import FAN, LIGHT, SWITCH, TIMER, FakeClock, Transmitter
@@ -117,12 +116,12 @@ async def test_sleep_outlives_turning_off(
     ]
 
 
-async def test_exhausting_ends_sleep(
+async def test_direction_ends_sleep(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
     transmitter: Transmitter,
 ) -> None:
-    """Test that the sleep mode is left before the direction changes."""
+    """Test that changing the direction leaves the fan at the first speed."""
     await setup_integration()
     await call(hass, FAN, "turn_on", preset_mode="sleep")
     transmitter.clear()
@@ -130,26 +129,31 @@ async def test_exhausting_ends_sleep(
     await call(hass, FAN, "set_direction", direction="forward")
     await call(hass, FAN, "set_direction", direction="reverse")
 
-    assert transmitter.buttons == [Button.INCREASE, Button.DIRECTION]
+    assert transmitter.buttons == [Button.DIRECTION]
     assert attributes(hass)["preset_mode"] is None
     assert attributes(hass)["percentage"] == 16
 
 
-async def test_no_sleep_while_exhausting(
+async def test_sleep_while_exhausting(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
     transmitter: Transmitter,
 ) -> None:
-    """Test that asking for sleep doesn't change the direction."""
+    """Test that sleep turns an exhausting fan forward, which takes a while."""
     await setup_integration()
     await call(hass, FAN, "set_direction", direction="reverse")
     transmitter.clear()
 
-    with pytest.raises(ServiceValidationError, match="exhausting"):
-        await call(hass, FAN, "set_preset_mode", preset_mode="sleep")
+    await call(hass, FAN, "set_preset_mode", preset_mode="sleep")
 
-    assert transmitter.buttons == []
-    assert attributes(hass)["direction"] == "reverse"
+    assert transmitter.buttons == [Button.SLEEP]
+    assert attributes(hass)["direction"] == "forward"
+    assert attributes(hass)["preset_mode"] == "sleep"
+    slept_at = transmitter.presses[-1][0]
+
+    await call(hass, FAN, "increase_speed")
+
+    assert transmitter.presses[-1] == (slept_at + 25, Button.INCREASE)
 
 
 async def test_timer(

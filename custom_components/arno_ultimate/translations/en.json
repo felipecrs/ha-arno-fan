@@ -124,9 +124,6 @@
   "exceptions": {
     "power_switch_not_on": {
       "message": "The power switch {entity_id} did not turn on."
-    },
-    "sleep_needs_forward": {
-      "message": "The fan has no sleep mode while exhausting. Change its direction to forward first."
     }
   }
 }
