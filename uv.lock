@@ -1063,7 +1063,7 @@ wheels = [
 ]
 
 [[package]]
-name = "ha-arno-ultimate"
+name = "ha-arno-fan"
 version = "0.0.0"
 source = { virtual = "." }
 

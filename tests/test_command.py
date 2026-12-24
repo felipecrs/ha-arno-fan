@@ -5,27 +5,25 @@ from dataclasses import replace
 import pytest
 from pytest_homeassistant.common import load_json_object_fixture
 
-from custom_components.arno_ultimate.command import (
-    ArnoUltimateCommand,
+from custom_components.arno_fan.command import (
+    ArnoFanCommand,
     decode_button,
     decode_remote_id,
 )
-from custom_components.arno_ultimate.const import DOMAIN
-from custom_components.arno_ultimate.models import ULTIMATE_VX10, ArnoUltimateButton
+from custom_components.arno_fan.const import DOMAIN
+from custom_components.arno_fan.models import ULTIMATE_VX10, ArnoFanButton
 from script.decode import broadlink_timings
 
 _FRAME = 48  # durations of one frame: 8 preamble pairs and 16 bits
 
 
-def forged(code: int) -> ArnoUltimateCommand:
+def forged(code: int) -> ArnoFanCommand:
     """Return a press that sends a byte no button of the remote has."""
     model = replace(
         ULTIMATE_VX10,
-        buttons={**ULTIMATE_VX10.buttons, ArnoUltimateButton.LIGHT: code},
+        buttons={**ULTIMATE_VX10.buttons, ArnoFanButton.LIGHT: code},
     )
-    return ArnoUltimateCommand(
-        model=model, remote_id=0xEF, button=ArnoUltimateButton.LIGHT
-    )
+    return ArnoFanCommand(model=model, remote_id=0xEF, button=ArnoFanButton.LIGHT)
 
 
 def learned(name: str) -> list[int]:
@@ -38,17 +36,17 @@ def learned(name: str) -> list[int]:
 BUTTONS = [
     pytest.param(name, button, id=name)
     for name, button in (
-        ("light", ArnoUltimateButton.LIGHT),
-        ("power", ArnoUltimateButton.POWER),
-        ("increase", ArnoUltimateButton.INCREASE),
-        ("decrease", ArnoUltimateButton.DECREASE),
-        ("direction", ArnoUltimateButton.DIRECTION),
+        ("light", ArnoFanButton.LIGHT),
+        ("power", ArnoFanButton.POWER),
+        ("increase", ArnoFanButton.INCREASE),
+        ("decrease", ArnoFanButton.DECREASE),
+        ("direction", ArnoFanButton.DIRECTION),
     )
 ]
 
 
 @pytest.mark.parametrize(("name", "button"), BUTTONS)
-def test_decode_learned_code(name: str, button: ArnoUltimateButton) -> None:
+def test_decode_learned_code(name: str, button: ArnoFanButton) -> None:
     """Test that what a receiver hears is decoded."""
     timings = learned(name)
 
@@ -60,10 +58,10 @@ def test_decode_learned_code(name: str, button: ArnoUltimateButton) -> None:
 
 
 @pytest.mark.parametrize(("name", "button"), BUTTONS)
-def test_encoder_matches_learned_code(name: str, button: ArnoUltimateButton) -> None:
+def test_encoder_matches_learned_code(name: str, button: ArnoFanButton) -> None:
     """Test that a frame matches the learned one, in duration and polarity."""
     timings = learned(name)
-    command = ArnoUltimateCommand(model=ULTIMATE_VX10, remote_id=0xEF, button=button)
+    command = ArnoFanCommand(model=ULTIMATE_VX10, remote_id=0xEF, button=button)
     # The second frame follows a whole sync mark, like the learned ones
     encoded = command.get_raw_timings()[1 + _FRAME : 1 + 2 * _FRAME]
 
@@ -80,8 +78,8 @@ def test_encoder_matches_learned_code(name: str, button: ArnoUltimateButton) -> 
 
 def test_command() -> None:
     """Test the shape of a press."""
-    command = ArnoUltimateCommand(
-        model=ULTIMATE_VX10, remote_id=0xEF, button=ArnoUltimateButton.LIGHT
+    command = ArnoFanCommand(
+        model=ULTIMATE_VX10, remote_id=0xEF, button=ArnoFanButton.LIGHT
     )
     timings = command.get_raw_timings()
 
@@ -92,10 +90,10 @@ def test_command() -> None:
     assert all((timing > 0) == (index % 2 == 0) for index, timing in enumerate(timings))
 
 
-@pytest.mark.parametrize("button", list(ArnoUltimateButton))
-def test_decode_partial_signal(button: ArnoUltimateButton) -> None:
+@pytest.mark.parametrize("button", list(ArnoFanButton))
+def test_decode_partial_signal(button: ArnoFanButton) -> None:
     """Test that a signal caught midway still decodes."""
-    timings = ArnoUltimateCommand(
+    timings = ArnoFanCommand(
         model=ULTIMATE_VX10, remote_id=0x12, button=button
     ).get_raw_timings()
 
@@ -128,12 +126,12 @@ def test_decode_unknown_button() -> None:
 
 def test_decode_press_with_a_bad_frame() -> None:
     """Test that one odd frame among the good ones doesn't spoil a press."""
-    timings = ArnoUltimateCommand(
-        model=ULTIMATE_VX10, remote_id=0xEF, button=ArnoUltimateButton.LIGHT
+    timings = ArnoFanCommand(
+        model=ULTIMATE_VX10, remote_id=0xEF, button=ArnoFanButton.LIGHT
     ).get_raw_timings()
     odd = forged(0x54)
     between = 1 + _FRAME
 
     mixed = timings[:between] + odd.get_raw_timings()[1:between] + timings[between:]
 
-    assert decode_button(mixed, ULTIMATE_VX10, 0xEF) is ArnoUltimateButton.LIGHT
+    assert decode_button(mixed, ULTIMATE_VX10, 0xEF) is ArnoFanButton.LIGHT

@@ -1,14 +1,14 @@
 {
-  "domain": "arno_ultimate",
-  "name": "Arno Ultimate",
+  "domain": "arno_fan",
+  "name": "Arno Fan",
   "categories": ["climate.fans_ventilation"],
   "codeowners": ["@felipecrs"],
   "config_flow": true,
   "connectivity": ["rf"],
   "dependencies": ["radio_frequency"],
-  "documentation": "https://github.com/felipecrs/ha-arno-ultimate#readme",
+  "documentation": "https://github.com/felipecrs/ha-arno-fan#readme",
   "integration_type": "device",
   "iot_class": "assumed_state",
-  "issue_tracker": "https://github.com/felipecrs/ha-arno-ultimate/issues",
+  "issue_tracker": "https://github.com/felipecrs/ha-arno-fan/issues",
   "version": "2.1.0"
 }

@@ -1,7 +1,7 @@
 [project]
-name = "ha-arno-ultimate"
+name = "ha-arno-fan"
 version = "0.0.0"
-description = "Arno Ultimate integration for Home Assistant"
+description = "Arno Fan integration for Home Assistant"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.14.2"

@@ -1,4 +1,4 @@
-"""Common fixtures for the Arno Ultimate tests."""
+"""Common fixtures for the Arno Fan tests."""
 
 import asyncio
 from collections.abc import Callable, Generator
@@ -15,15 +15,15 @@ from pytest_homeassistant.components.radio_frequency.common import (
     mock_rf_receiver_entity_fixture_helper,
 )
 
-from custom_components.arno_ultimate.command import ArnoUltimateCommand
-from custom_components.arno_ultimate.const import (
+from custom_components.arno_fan.command import ArnoFanCommand
+from custom_components.arno_fan.const import (
     CONF_POWER_SWITCH,
     CONF_RECEIVER,
     CONF_REMOTE_ID,
     CONF_TRANSMITTER,
     DOMAIN,
 )
-from custom_components.arno_ultimate.models import ULTIMATE_VX10, ArnoUltimateButton
+from custom_components.arno_fan.models import ULTIMATE_VX10, ArnoFanButton
 from homeassistant.components.radio_frequency import RadioFrequencyReceivedSignal
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
@@ -31,10 +31,10 @@ from homeassistant.helpers import entity_registry as er
 TRANSMITTER = "radio_frequency.test_rf_transmitter"
 RECEIVER = "radio_frequency.test_rf_receiver"
 SWITCH = "switch.fan_power"
-FAN = "fan.arno_ultimate"
-LIGHT = "light.arno_ultimate_light"
-REMOTE = "event.arno_ultimate_remote"
-TIMER = "select.arno_ultimate_timer"
+FAN = "fan.arno_fan"
+LIGHT = "light.arno_fan_light"
+REMOTE = "event.arno_fan_remote"
+TIMER = "select.arno_fan_timer"
 
 
 class FakeClock:
@@ -60,14 +60,14 @@ class Transmitter:
     def __init__(self, clock: FakeClock) -> None:
         """Initialize the log."""
         self._clock = clock
-        self.presses: list[tuple[float, ArnoUltimateButton]] = []
+        self.presses: list[tuple[float, ArnoFanButton]] = []
 
-    def record(self, command: ArnoUltimateCommand) -> None:
+    def record(self, command: ArnoFanCommand) -> None:
         """Record a sent command."""
         self.presses.append((self._clock.now, command.button))
 
     @property
-    def buttons(self) -> list[ArnoUltimateButton]:
+    def buttons(self) -> list[ArnoFanButton]:
         """Return the buttons pressed so far."""
         return [button for _, button in self.presses]
 
@@ -86,8 +86,8 @@ def clock() -> Generator[FakeClock]:
     """Replace the clock of the controller."""
     fake = FakeClock()
     with (
-        patch("custom_components.arno_ultimate.controller._now", fake.time),
-        patch("custom_components.arno_ultimate.controller._sleep", fake.sleep),
+        patch("custom_components.arno_fan.controller._now", fake.time),
+        patch("custom_components.arno_fan.controller._sleep", fake.sleep),
     ):
         yield fake
 
@@ -120,7 +120,7 @@ def transmitter(rf_entity: MockRadioFrequencyEntity, clock: FakeClock) -> Transm
     log = Transmitter(clock)
     original = rf_entity.async_send_command
 
-    async def send(command: ArnoUltimateCommand) -> None:
+    async def send(command: ArnoFanCommand) -> None:
         log.record(command)
         await original(command)
 
@@ -163,7 +163,7 @@ def mock_config_entry(
     assert transmitter_entry is not None
     return MockConfigEntry(
         domain=DOMAIN,
-        title="Arno Ultimate",
+        title="Arno Fan",
         data=entry_data,
         unique_id=f"{transmitter_entry.id}_ef",
     )
@@ -198,9 +198,7 @@ def with_receiver(
     entry_data[CONF_RECEIVER] = RECEIVER
 
 
-def signal(button: ArnoUltimateButton, remote_id: int = 0xEF) -> Any:
+def signal(button: ArnoFanButton, remote_id: int = 0xEF) -> Any:
     """Return what a receiver hears when a button is pressed."""
-    command = ArnoUltimateCommand(
-        model=ULTIMATE_VX10, remote_id=remote_id, button=button
-    )
+    command = ArnoFanCommand(model=ULTIMATE_VX10, remote_id=remote_id, button=button)
     return RadioFrequencyReceivedSignal(timings=command.get_raw_timings())

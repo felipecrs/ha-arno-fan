@@ -5,10 +5,8 @@ from typing import Any
 
 import pytest
 
-from custom_components.arno_ultimate.const import DOMAIN
-from custom_components.arno_ultimate.diagnostics import (
-    async_get_config_entry_diagnostics,
-)
+from custom_components.arno_fan.const import DOMAIN
+from custom_components.arno_fan.diagnostics import async_get_config_entry_diagnostics
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -31,7 +29,7 @@ async def test_setup_and_unload(
     assert entry.state is ConfigEntryState.LOADED
     devices = dr.async_entries_for_config_entry(device_registry, entry.entry_id)
     assert [(device.name, device.manufacturer) for device in devices] == [
-        ("Arno Ultimate", "Arno")
+        ("Arno Fan", "Arno")
     ]
     assert {
         entity.entity_id

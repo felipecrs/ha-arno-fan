@@ -1,15 +1,15 @@
 <!-- ha-marketplace:exclude-start -->
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="custom_components/arno_ultimate/brand/dark_logo@2x.png">
-    <img alt="" src="custom_components/arno_ultimate/brand/logo@2x.png" width="320">
+    <source media="(prefers-color-scheme: dark)" srcset="custom_components/arno_fan/brand/dark_logo@2x.png">
+    <img alt="" src="custom_components/arno_fan/brand/logo@2x.png" width="320">
   </picture>
 </p>
 <!-- ha-marketplace:exclude-end -->
 
-# Arno Ultimate for Home Assistant
+# Arno Fan for Home Assistant
 
-The **Arno Ultimate** integration controls the Arno Ultimate Eco Energy ceiling fan and its light over radio frequency.
+The **Arno Fan** integration controls an Arno ceiling fan and its light over radio frequency.
 It sends the same signals as the fan's remote through a [radio frequency transmitter](https://www.home-assistant.io/integrations/radio_frequency/) that Home Assistant already has, so it works locally, without a cloud.
 
 You get a fan with six speeds, both directions, and a sleep preset, plus a light and a timer. With a radio frequency receiver, Home Assistant also follows the presses of the physical remote.
@@ -19,9 +19,9 @@ You get a fan with six speeds, both directions, and a sleep preset, plus a light
 
 ## Supported devices
 
-Tested with the **Arno Ultimate VX10** only.
+Tested with the **Arno Ultimate VX10** (model code VX501011) only.
 
-Other Arno fans whose remote sets its code with 4 small levers may send the same signals, but none has been tried. If you try one, [open an issue](https://github.com/felipecrs/ha-arno-ultimate/issues) with the model and what worked, even if nothing did. To go further, see [Adding a fan](https://github.com/felipecrs/ha-arno-ultimate/blob/master/CONTRIBUTING.md#adding-a-fan).
+Other Arno fans whose remote sets its code with 4 small levers may send the same signals, but none has been tried. The Ultimate VX13, for one, has a remote with a breeze mode and more timer times, which this integration doesn't have. If you try one, [open an issue](https://github.com/felipecrs/ha-arno-fan/issues) with the model and what worked, even if nothing did. To go further, see [Adding a fan](https://github.com/felipecrs/ha-arno-fan/blob/master/CONTRIBUTING.md#adding-a-fan).
 
 ## Prerequisites
 
@@ -34,14 +34,17 @@ Other Arno fans whose remote sets its code with 4 small levers may send the same
 
 Install the integration from the Marketplace. Once it's installed, Home Assistant starts the setup.
 
-[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=felipecrs&repository=ha-arno-ultimate&category=integration)
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=felipecrs&repository=ha-arno-fan&category=integration)
 <!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
+> [!IMPORTANT]
+> Arno Ultimate 2.x doesn't upgrade to Arno Fan: to Home Assistant it's another integration. Delete it, then add Arno Fan and set it up again.
+
 1. Go to **Settings** > **Devices & services**.
 2. In the bottom right corner, select **Add integration**.
-3. From the list, select **Arno Ultimate**.
+3. From the list, select **Arno Fan**.
 4. Enter the following, and select **Submit**.
 
 | Field | Description |
@@ -90,7 +93,7 @@ The fan reports nothing back, and apart from the sleep button its remote only to
 
 To change the transmitter, receiver, power switch, or remote code, or after renaming one of those entities:
 
-1. Go to **Settings** > **Devices & services** and select **Arno Ultimate**.
+1. Go to **Settings** > **Devices & services** and select **Arno Fan**.
 2. Select the three dots ⋮ menu next to the entry, and select **Reconfigure**.
 3. Make your changes, and select **Submit**.
 4. To leave the remote's code as it is, select **Keep the current code**.
@@ -109,8 +112,8 @@ To change the transmitter, receiver, power switch, or remote code, or after rena
 
 ## Troubleshooting
 
-When you [report an issue](https://github.com/felipecrs/ha-arno-ultimate/issues), attach the diagnostics of the integration.
-To download them, go to **Settings** > **Devices & services** and select **Arno Ultimate**. Then, select the three dots ⋮ menu next to the entry, and select **Download diagnostics**.
+When you [report an issue](https://github.com/felipecrs/ha-arno-fan/issues), attach the diagnostics of the integration.
+To download them, go to **Settings** > **Devices & services** and select **Arno Fan**. Then, select the three dots ⋮ menu next to the entry, and select **Download diagnostics**.
 
 <details>
 <summary>The fan or the light doesn't react</summary>
@@ -146,7 +149,7 @@ A press was lost, or someone used the remote while nothing listened to it.
 
 This integration follows standard integration removal. No extra steps are required.
 
-1. Go to **Settings** > **Devices & services** and select **Arno Ultimate**.
+1. Go to **Settings** > **Devices & services** and select **Arno Fan**.
 2. Select the three dots ⋮ menu next to the entry, and select **Delete**.
 
 To also remove the files of the integration, uninstall it in the Marketplace.

@@ -1,4 +1,4 @@
-"""The RF protocol of the Arno Ultimate remote.
+"""The RF protocol of an Arno fan's remote.
 
 433.92 MHz OOK. A press is a sync mark followed by the same frame repeated. A
 frame is 8 preamble pairs and then 16 bits, the first byte being the ID of the
@@ -13,7 +13,7 @@ from typing import Final, override
 from rf_protocols import RadioFrequencyCommand
 
 from .const import FREQUENCY, MODULATION
-from .models import ArnoUltimateButton, FanModel
+from .models import ArnoFanButton, FanModel
 
 # Durations in microseconds, as a Broadlink RM4 Pro learned them from the remote
 _PREAMBLE_PAIRS: Final = 8
@@ -26,11 +26,11 @@ _BITS: Final = 16
 _FRAMES: Final = 6
 
 
-class ArnoUltimateCommand(RadioFrequencyCommand):
+class ArnoFanCommand(RadioFrequencyCommand):
     """One press of a button of the remote."""
 
     def __init__(
-        self, *, model: FanModel, remote_id: int, button: ArnoUltimateButton
+        self, *, model: FanModel, remote_id: int, button: ArnoFanButton
     ) -> None:
         """Initialize the command."""
         super().__init__(frequency=FREQUENCY, modulation=MODULATION)
@@ -51,7 +51,7 @@ class ArnoUltimateCommand(RadioFrequencyCommand):
 
 def decode_button(
     timings: list[int], model: FanModel, remote_id: int
-) -> ArnoUltimateButton | None:
+) -> ArnoFanButton | None:
     """Return the button a received signal is a press of, for one remote."""
     buttons = {code: button for button, code in model.buttons.items()}
     found = Counter(

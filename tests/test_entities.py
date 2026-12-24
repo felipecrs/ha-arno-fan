@@ -15,8 +15,8 @@ from pytest_homeassistant.components.radio_frequency.common import (
     MockRadioFrequencyEntity,
 )
 
-from custom_components.arno_ultimate.command import ArnoUltimateCommand
-from custom_components.arno_ultimate.models import ArnoUltimateButton as Button
+from custom_components.arno_fan.command import ArnoFanCommand
+from custom_components.arno_fan.models import ArnoFanButton as Button
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import HomeAssistantError
@@ -209,9 +209,7 @@ async def test_light_goes_ahead_of_a_waiting_fan(
                 await call(hass, LIGHT, "turn_on")
         await clock.sleep(delay)
 
-    monkeypatch.setattr(
-        "custom_components.arno_ultimate.controller._sleep", ask_for_light
-    )
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", ask_for_light)
     await call(hass, entity_id, service, **data)
 
     assert transmitter.presses[:2] == [
@@ -245,9 +243,7 @@ async def test_light_goes_ahead_when_a_press_slips_into_the_wait(
                 await call(hass, LIGHT, "turn_off")
         await clock.sleep(delay)
 
-    monkeypatch.setattr(
-        "custom_components.arno_ultimate.controller._sleep", ask_for_light
-    )
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", ask_for_light)
     await call(hass, FAN, "turn_on")
 
     assert transmitter.presses == [
@@ -277,9 +273,7 @@ async def test_fan_commands_keep_their_order(
             turned_off.append(hass.async_create_task(call(hass, FAN, "turn_off")))
         await clock.sleep(delay)
 
-    monkeypatch.setattr(
-        "custom_components.arno_ultimate.controller._sleep", ask_to_turn_off
-    )
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", ask_to_turn_off)
     await call(hass, FAN, "turn_on")
     await turned_off[0]
 
@@ -356,9 +350,7 @@ async def test_power_cut_drops_queued_commands(
             hass.states.async_set(SWITCH, "off")
         await clock.sleep(delay)
 
-    monkeypatch.setattr(
-        "custom_components.arno_ultimate.controller._sleep", queue_then_cut
-    )
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", queue_then_cut)
     await call(hass, FAN, "turn_on")
     await queued[0]
 
@@ -389,9 +381,7 @@ async def test_power_cut_drops_a_queued_light(
             hass.states.async_set(SWITCH, "off")
         await clock.sleep(delay)
 
-    monkeypatch.setattr(
-        "custom_components.arno_ultimate.controller._sleep", queue_then_cut
-    )
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", queue_then_cut)
     await call(hass, FAN, "decrease_speed")
     await queued[0]
 
@@ -637,9 +627,7 @@ async def test_power_switch_that_stays_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Test the error when the power switch doesn't turn on."""
-    monkeypatch.setattr(
-        "custom_components.arno_ultimate.controller.POWER_TIMEOUT", 0.01
-    )
+    monkeypatch.setattr("custom_components.arno_fan.controller.POWER_TIMEOUT", 0.01)
     await setup_integration()
 
     async def stay_off(service: ServiceCall) -> None:
@@ -719,7 +707,7 @@ async def test_power_cut_while_sending(
     await setup_integration()
     send = rf_entity.async_send_command
 
-    async def send_and_cut_power(command: ArnoUltimateCommand) -> None:
+    async def send_and_cut_power(command: ArnoFanCommand) -> None:
         await send(command)
         if command.button is button:
             hass.states.async_set(SWITCH, "off")
@@ -742,7 +730,7 @@ async def test_concurrent_calls_toggle_once(
     await setup_integration()
     send = rf_entity.async_send_command
 
-    async def send_slowly(command: ArnoUltimateCommand) -> None:
+    async def send_slowly(command: ArnoFanCommand) -> None:
         await asyncio.sleep(0)
         await send(command)
 
@@ -787,7 +775,7 @@ async def test_power_cut_while_waiting(
         hass.states.async_set(SWITCH, "off")
         await clock.sleep(delay)
 
-    monkeypatch.setattr("custom_components.arno_ultimate.controller._sleep", cut_power)
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", cut_power)
     await call(hass, entity_id, service, **data)
 
     assert transmitter.buttons == []
@@ -836,7 +824,7 @@ async def test_unload_drops_a_waiting_command(
         await hass.config_entries.async_unload(entry.entry_id)
         await clock.sleep(delay)
 
-    monkeypatch.setattr("custom_components.arno_ultimate.controller._sleep", unload)
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", unload)
     await call(hass, FAN, "turn_on")
 
     assert transmitter.buttons == []
@@ -858,7 +846,7 @@ async def test_unload_stops_the_speed_steps(
         await hass.config_entries.async_unload(entry.entry_id)
         await clock.sleep(delay)
 
-    monkeypatch.setattr("custom_components.arno_ultimate.controller._sleep", unload)
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", unload)
     await call(hass, FAN, "set_percentage", percentage=16)
 
     assert transmitter.buttons == []
@@ -932,9 +920,7 @@ async def test_power_cycle_ends_a_wait(
             hass.states.async_set(SWITCH, "off")
             hass.states.async_set(SWITCH, "on")
 
-    monkeypatch.setattr(
-        "custom_components.arno_ultimate.controller._sleep", cycle_power
-    )
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", cycle_power)
     await call(hass, FAN, "turn_on")
 
     # A step of the wait, then the second the fan needs after power-up

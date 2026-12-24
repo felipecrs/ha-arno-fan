@@ -1,4 +1,4 @@
-"""Select platform for the Arno Ultimate integration."""
+"""Select platform for the Arno Fan integration."""
 
 from typing import override
 
@@ -6,8 +6,8 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import ArnoUltimateConfigEntry
-from .entity import ArnoUltimateEntity
+from . import ArnoFanConfigEntry
+from .entity import ArnoFanEntity
 
 PARALLEL_UPDATES = 0
 
@@ -18,19 +18,19 @@ def _option(hours: int) -> str:
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ArnoUltimateConfigEntry,
+    config_entry: ArnoFanConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the timer."""
-    async_add_entities([ArnoUltimateTimer(config_entry)])
+    async_add_entities([ArnoFanTimer(config_entry)])
 
 
-class ArnoUltimateTimer(ArnoUltimateEntity, SelectEntity):
+class ArnoFanTimer(ArnoFanEntity, SelectEntity):
     """The timer that turns the fan off."""
 
     _attr_translation_key = "timer"
 
-    def __init__(self, entry: ArnoUltimateConfigEntry) -> None:
+    def __init__(self, entry: ArnoFanConfigEntry) -> None:
         """Initialize the timer."""
         super().__init__(entry)
         self._attr_unique_id = entry.entry_id

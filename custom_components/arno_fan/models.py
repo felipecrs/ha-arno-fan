@@ -10,7 +10,7 @@ from enum import StrEnum
 from typing import Final
 
 
-class ArnoUltimateButton(StrEnum):
+class ArnoFanButton(StrEnum):
     """A button of the remote."""
 
     LIGHT = "light"
@@ -27,7 +27,7 @@ class FanModel:
     """A model of fan and its remote."""
 
     # The second byte that a press of each button sends
-    buttons: Mapping[ArnoUltimateButton, int]
+    buttons: Mapping[ArnoFanButton, int]
     # The first byte is these 4 bits, then one bit for each lever of the remote
     remote_id_prefix: int
     speed_count: int
@@ -65,13 +65,13 @@ class FanModel:
 
 ULTIMATE_VX10: Final = FanModel(
     buttons={
-        ArnoUltimateButton.LIGHT: 0x55,
-        ArnoUltimateButton.POWER: 0xAA,
-        ArnoUltimateButton.INCREASE: 0x0F,
-        ArnoUltimateButton.DECREASE: 0xF0,
-        ArnoUltimateButton.DIRECTION: 0x33,
-        ArnoUltimateButton.SLEEP: 0x66,
-        ArnoUltimateButton.TIMER: 0xCC,
+        ArnoFanButton.LIGHT: 0x55,
+        ArnoFanButton.POWER: 0xAA,
+        ArnoFanButton.INCREASE: 0x0F,
+        ArnoFanButton.DECREASE: 0xF0,
+        ArnoFanButton.DIRECTION: 0x33,
+        ArnoFanButton.SLEEP: 0x66,
+        ArnoFanButton.TIMER: 0xCC,
     },
     remote_id_prefix=0xE,
     speed_count=6,

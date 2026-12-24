@@ -1,1 +1,1 @@
-"""Tests for the Arno Ultimate integration."""
+"""Tests for the Arno Fan integration."""

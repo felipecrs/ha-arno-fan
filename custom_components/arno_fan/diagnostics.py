@@ -1,4 +1,4 @@
-"""Diagnostics support for the Arno Ultimate integration."""
+"""Diagnostics support for the Arno Fan integration."""
 
 from typing import Any
 
@@ -6,12 +6,12 @@ from homeassistant.components.diagnostics import entity_entry_as_dict
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from . import ArnoUltimateConfigEntry
+from . import ArnoFanConfigEntry
 from .const import CONF_POWER_SWITCH, CONF_RECEIVER, CONF_TRANSMITTER
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, config_entry: ArnoUltimateConfigEntry
+    hass: HomeAssistant, config_entry: ArnoFanConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
     registry = er.async_get(hass)

@@ -1,4 +1,4 @@
-"""Light platform for the Arno Ultimate integration."""
+"""Light platform for the Arno Fan integration."""
 
 from typing import Any, override
 
@@ -7,29 +7,29 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData
 
-from . import ArnoUltimateConfigEntry
-from .entity import ArnoUltimateEntity
+from . import ArnoFanConfigEntry
+from .entity import ArnoFanEntity
 
 PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ArnoUltimateConfigEntry,
+    config_entry: ArnoFanConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the light."""
-    async_add_entities([ArnoUltimateLight(config_entry)])
+    async_add_entities([ArnoFanLight(config_entry)])
 
 
-class ArnoUltimateLight(ArnoUltimateEntity, LightEntity):
+class ArnoFanLight(ArnoFanEntity, LightEntity):
     """The light of the fan."""
 
     _attr_color_mode = ColorMode.ONOFF
     _attr_supported_color_modes = {ColorMode.ONOFF}
     _attr_translation_key = "light"
 
-    def __init__(self, entry: ArnoUltimateConfigEntry) -> None:
+    def __init__(self, entry: ArnoFanConfigEntry) -> None:
         """Initialize the light."""
         super().__init__(entry)
         self._attr_unique_id = entry.entry_id

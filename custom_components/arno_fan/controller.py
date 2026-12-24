@@ -34,9 +34,9 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from .command import ArnoUltimateCommand
+from .command import ArnoFanCommand
 from .const import DOMAIN
-from .models import ArnoUltimateButton, FanModel
+from .models import ArnoFanButton, FanModel
 
 # The sleep mode is a step of its own, below speed 1
 SLEEP_LEVEL = 0
@@ -61,7 +61,7 @@ async def _sleep(delay: float) -> None:
     await asyncio.sleep(delay)
 
 
-class ArnoUltimateController:
+class ArnoFanController:
     """Keep the state of a fan and serialize what is sent to it."""
 
     def __init__(
@@ -96,8 +96,8 @@ class ArnoUltimateController:
         self._inverting_until = 0.0
         self._starting_until = 0.0
         self._off_at = -math.inf
-        self._sent_at: dict[ArnoUltimateButton, float] = {}
-        self._heard_at: dict[ArnoUltimateButton, float] = {}
+        self._sent_at: dict[ArnoFanButton, float] = {}
+        self._heard_at: dict[ArnoFanButton, float] = {}
         # Restored state is stale once the power switch changed something
         self._restorable = True
         self._power_cuts = 0
@@ -305,10 +305,10 @@ class ArnoUltimateController:
             return self._off_at + model.coast_time
         return 0.0
 
-    def _ready_time(self, button: ArnoUltimateButton) -> float:
+    def _ready_time(self, button: ArnoFanButton) -> float:
         """Return when the fan takes a press of a button."""
         until = max(self._ready_at, self._inverting_until)
-        if button is ArnoUltimateButton.POWER:
+        if button is ArnoFanButton.POWER:
             return max(until, self._coast_hold())
         return max(until, self._starting_until)
 
@@ -347,7 +347,7 @@ class ArnoUltimateController:
 
     async def _async_press(
         self,
-        button: ArnoUltimateButton,
+        button: ArnoFanButton,
         send: SendCommand,
         needed: Callable[[], bool],
     ) -> bool:
@@ -364,13 +364,11 @@ class ArnoUltimateController:
         power_cuts = self._power_cuts
         self._sent_at[button] = _now()
         await send(
-            ArnoUltimateCommand(
-                model=self.model, remote_id=self.remote_id, button=button
-            )
+            ArnoFanCommand(model=self.model, remote_id=self.remote_id, button=button)
         )
         now = _now()
         self._sent_at[button] = now
-        turning_on = button is ArnoUltimateButton.POWER and not self.fan_on
+        turning_on = button is ArnoFanButton.POWER and not self.fan_on
         self._ready_at = now + (
             self.model.turn_on_delay if turning_on else self.model.command_delay
         )
@@ -462,7 +460,7 @@ class ArnoUltimateController:
             await self._async_step_speed(level, send)
 
     async def _async_stop_fan(self, send: SendCommand) -> None:
-        if await self._async_press(ArnoUltimateButton.POWER, send, lambda: self.fan_on):
+        if await self._async_press(ArnoFanButton.POWER, send, lambda: self.fan_on):
             self._async_set_fan_on(on=False)
             self._async_notify()
 
@@ -474,7 +472,7 @@ class ArnoUltimateController:
             if not go or not await self._async_ensure_fan_on(send, context):
                 return
             if await self._async_press(
-                ArnoUltimateButton.DIRECTION,
+                ArnoFanButton.DIRECTION,
                 send,
                 lambda: self.fan_on and self.direction != direction,
             ):
@@ -503,7 +501,7 @@ class ArnoUltimateController:
             while self._can_send and self.fan_on and self.timer_hours != hours:
                 if (
                     await self._async_press(
-                        ArnoUltimateButton.TIMER,
+                        ArnoFanButton.TIMER,
                         send,
                         lambda: self.fan_on and self.timer_hours != hours,
                     )
@@ -515,9 +513,7 @@ class ArnoUltimateController:
 
     async def _async_step_speed(self, level: int, send: SendCommand) -> None:
         step = 1 if level > self.level else -1
-        button = (
-            ArnoUltimateButton.INCREASE if step > 0 else ArnoUltimateButton.DECREASE
-        )
+        button = ArnoFanButton.INCREASE if step > 0 else ArnoFanButton.DECREASE
         if await self._async_press(
             button, send, lambda: self.fan_on and (level - self.level) * step > 0
         ):
@@ -530,7 +526,7 @@ class ArnoUltimateController:
         # The one button that neither toggles nor steps, so it is pressed even if
         # the fan is expected to be in the sleep mode already
         if (
-            await self._async_press(ArnoUltimateButton.SLEEP, send, lambda: self.fan_on)
+            await self._async_press(ArnoFanButton.SLEEP, send, lambda: self.fan_on)
             # The remote may have turned the fan off during the send
             and self.fan_on
         ):
@@ -539,7 +535,7 @@ class ArnoUltimateController:
 
     async def _async_set_light(self, send: SendCommand, *, on: bool) -> None:
         if await self._async_press(
-            ArnoUltimateButton.LIGHT, send, lambda: self.light_on != on
+            ArnoFanButton.LIGHT, send, lambda: self.light_on != on
         ):
             self.light_on = on
             self._async_notify()
@@ -550,9 +546,7 @@ class ArnoUltimateController:
         if await self._async_power_on(context):
             # Only the fan was asked for
             await self._async_set_light(send, on=False)
-        if await self._async_press(
-            ArnoUltimateButton.POWER, send, lambda: not self.fan_on
-        ):
+        if await self._async_press(ArnoFanButton.POWER, send, lambda: not self.fan_on):
             self._async_set_fan_on(on=True)
             self._async_notify()
         return self.fan_on
@@ -560,7 +554,7 @@ class ArnoUltimateController:
     # What the remote did
 
     @callback
-    def async_handle_press(self, button: ArnoUltimateButton) -> bool:
+    def async_handle_press(self, button: ArnoFanButton) -> bool:
         """Follow a press of the remote. Return False if it wasn't one."""
         now = _now()
         if now - self._sent_at.get(button, -ECHO_WINDOW) < ECHO_WINDOW:
@@ -573,22 +567,22 @@ class ArnoUltimateController:
             return True
 
         match button:
-            case ArnoUltimateButton.LIGHT:
+            case ArnoFanButton.LIGHT:
                 self.light_on = not self.light_on
-            case ArnoUltimateButton.POWER:
+            case ArnoFanButton.POWER:
                 self._async_set_fan_on(on=not self.fan_on)
                 if self.fan_on:
                     self._ready_at = max(self._ready_at, now + self.model.turn_on_delay)
-            case ArnoUltimateButton.INCREASE if self.fan_on:
+            case ArnoFanButton.INCREASE if self.fan_on:
                 self.level = min(self.model.speed_count, self.level + 1)
             # Neither speed 1 nor the sleep mode below it goes lower
-            case ArnoUltimateButton.DECREASE if self.fan_on and self.level > 1:
+            case ArnoFanButton.DECREASE if self.fan_on and self.level > 1:
                 self.level -= 1
-            case ArnoUltimateButton.SLEEP if self.fan_on:
+            case ArnoFanButton.SLEEP if self.fan_on:
                 self._async_set_sleep()
-            case ArnoUltimateButton.TIMER if self.fan_on:
+            case ArnoFanButton.TIMER if self.fan_on:
                 self._async_advance_timer()
-            case ArnoUltimateButton.DIRECTION if self.fan_on:
+            case ArnoFanButton.DIRECTION if self.fan_on:
                 # The sleep mode ends at the first speed
                 self.level = max(self.level, 1)
                 self.direction = (

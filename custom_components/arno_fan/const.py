@@ -1,10 +1,10 @@
-"""Constants for the Arno Ultimate integration."""
+"""Constants for the Arno Fan integration."""
 
 from typing import Final
 
 from rf_protocols import ModulationType
 
-DOMAIN: Final = "arno_ultimate"
+DOMAIN: Final = "arno_fan"
 
 CONF_LEVERS: Final = "levers"
 CONF_POWER_SWITCH: Final = "power_switch"

@@ -11,8 +11,8 @@ from collections import Counter
 import re
 import sys
 
-from custom_components.arno_ultimate.command import decode_words
-from custom_components.arno_ultimate.models import ULTIMATE_VX10
+from custom_components.arno_fan.command import decode_words
+from custom_components.arno_fan.models import ULTIMATE_VX10
 
 # Microseconds in a unit of a Broadlink code
 _TICK = 8192 / 269

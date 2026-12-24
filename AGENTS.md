@@ -1,6 +1,6 @@
-# ha-arno-ultimate
+# ha-arno-fan
 
-A Home Assistant custom integration (domain `arno_ultimate`), held to the same standards as an integration in Home Assistant Core.
+A Home Assistant custom integration (domain `arno_fan`), held to the same standards as an integration in Home Assistant Core.
 
 ## Conventions
 

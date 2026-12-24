@@ -9,8 +9,8 @@ from pytest_homeassistant.components.radio_frequency.common import (
     MockRadioFrequencyReceiverEntity,
 )
 
-from custom_components.arno_ultimate.command import ArnoUltimateCommand
-from custom_components.arno_ultimate.models import ArnoUltimateButton as Button
+from custom_components.arno_fan.command import ArnoFanCommand
+from custom_components.arno_fan.models import ArnoFanButton as Button
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 
@@ -177,7 +177,7 @@ async def test_a_press_during_a_wait_is_not_undone(
         await clock.sleep(delay)
 
     monkeypatch.setattr(
-        "custom_components.arno_ultimate.controller._sleep", press_while_waiting
+        "custom_components.arno_fan.controller._sleep", press_while_waiting
     )
     await hass.services.async_call("fan", "turn_on", {"entity_id": FAN}, blocking=True)
 
@@ -273,7 +273,7 @@ async def test_a_press_heard_while_sending_it(
 
     heard: list[Button] = []
 
-    async def send_and_hear(command: ArnoUltimateCommand) -> None:
+    async def send_and_hear(command: ArnoFanCommand) -> None:
         # Once, so that counting it twice fails instead of chasing the speed
         if not heard:
             heard.append(command.button)
@@ -393,7 +393,7 @@ async def test_sleep_heard_while_sending(
     send = rf_entity.async_send_command
     pending = [Button.SLEEP]
 
-    async def send_and_hear(command: ArnoUltimateCommand) -> None:
+    async def send_and_hear(command: ArnoFanCommand) -> None:
         if command.button is Button.DECREASE and pending:
             rf_receiver._handle_received_signal(signal(pending.pop()))
         await send(command)
@@ -474,7 +474,7 @@ def hear_during_a_wait(
             rf_receiver._handle_received_signal(signal(pending.pop(0)))
         await clock.sleep(delay)
 
-    monkeypatch.setattr("custom_components.arno_ultimate.controller._sleep", sleep)
+    monkeypatch.setattr("custom_components.arno_fan.controller._sleep", sleep)
 
 
 @pytest.mark.parametrize(
@@ -531,7 +531,7 @@ async def test_off_heard_while_sending(
     await setup_integration()
     send = rf_entity.async_send_command
 
-    async def send_and_hear(command: ArnoUltimateCommand) -> None:
+    async def send_and_hear(command: ArnoFanCommand) -> None:
         if command.button is button:
             rf_receiver._handle_received_signal(signal(Button.POWER))
         await send(command)

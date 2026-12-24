@@ -1,4 +1,4 @@
-"""Fan platform for the Arno Ultimate integration."""
+"""Fan platform for the Arno Fan integration."""
 
 import math
 from typing import Any, override
@@ -9,23 +9,23 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData
 from homeassistant.util.percentage import ranged_value_to_percentage
 
-from . import ArnoUltimateConfigEntry
+from . import ArnoFanConfigEntry
 from .const import PRESET_SLEEP
-from .entity import ArnoUltimateEntity
+from .entity import ArnoFanEntity
 
 PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ArnoUltimateConfigEntry,
+    config_entry: ArnoFanConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the fan."""
-    async_add_entities([ArnoUltimateFan(config_entry)])
+    async_add_entities([ArnoFanMotor(config_entry)])
 
 
-class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
+class ArnoFanMotor(ArnoFanEntity, FanEntity):
     """The motor of the fan."""
 
     _attr_name = None
@@ -39,7 +39,7 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
         | FanEntityFeature.TURN_OFF
     )
 
-    def __init__(self, entry: ArnoUltimateConfigEntry) -> None:
+    def __init__(self, entry: ArnoFanConfigEntry) -> None:
         """Initialize the fan."""
         super().__init__(entry)
         self._attr_unique_id = entry.entry_id

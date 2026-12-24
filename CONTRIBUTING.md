@@ -32,7 +32,7 @@ devcontainer exec --workspace-folder . uv run pytest
 
 ## Adding a fan
 
-Only the Arno Ultimate VX10 has been tried. Another fan with a 433.92 MHz remote and 4 levers may work as it is, or need an entry of its own in [models.py](custom_components/arno_ultimate/models.py). Report it either way in an [issue](https://github.com/felipecrs/ha-arno-ultimate/issues), with the model of the fan.
+Only the Arno Ultimate VX10 has been tried. Another fan with a 433.92 MHz remote and 4 levers may work as it is, or need an entry of its own in [models.py](custom_components/arno_fan/models.py). Report it either way in an [issue](https://github.com/felipecrs/ha-arno-fan/issues), with the model of the fan.
 
 A person or a coding agent can follow these steps. An agent needs you to press the buttons and watch the fan.
 
@@ -51,12 +51,14 @@ A person or a coding agent can follow these steps. An agent needs you to press t
    | Every button by its name | The fan uses these signals. Only its behavior can differ. |
    | `button ... (unknown)` | The same frames with other button codes. |
    | `not a setting of the levers` | The same frames with another fixed part of the ID. |
-   | `no frame of this protocol` | Another protocol, which needs its own frames in [command.py](custom_components/arno_ultimate/command.py). |
+   | `no frame of this protocol` | Another protocol, which needs its own frames in [command.py](custom_components/arno_fan/command.py). |
 
 4. **Check the levers.** Put all levers down, flip one up, capture a button, and flip it back, once for each lever. Levers 1 to 4 give the IDs `0xE7`, `0xEB`, `0xED`, and `0xEE`. The fan ignores the remote while a lever differs from how the two were paired.
 
-5. **Describe the fan.** Copy `ULTIMATE_VX10` in `models.py` and change what differs. Watch the fan to time the waits: how long it takes to stop, whether it can be turned on while it slows down, and how long a change of direction takes. What the sleep mode does is in [controller.py](custom_components/arno_ultimate/controller.py).
+5. **Describe the fan.** Copy `ULTIMATE_VX10` in `models.py` and change what differs. Watch the fan to time the waits: how long it takes to stop, whether it can be turned on while it slows down, and how long a change of direction takes. What the sleep mode does is in [controller.py](custom_components/arno_fan/controller.py).
 
-6. **Let the user choose.** A second entry needs a setup step that asks for the model and stores it in the config entry. The setup flow reads the model from `ArnoUltimateConfigFlow._model`, and `async_setup_entry` passes it to everything else.
+   The description covers button codes, speeds, timer times, and waits. A button or mode that the VX10 doesn't have, such as breeze or a button that only turns the timer off, also needs code. The timer is taken to step through its times and back to off with one button, and times other than 2, 4, 6, and 8 hours need names in the translations.
+
+6. **Let the user choose.** A second entry needs a setup step that asks for the model and stores it in the config entry. The setup flow reads the model from `ArnoFanConfigFlow._model`, and `async_setup_entry` passes it to everything else.
 
 7. **Send it.** Run the [checks](#checks), try every button on the fan, and open a pull request with the captures and what you saw.

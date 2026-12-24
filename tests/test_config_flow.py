@@ -1,4 +1,4 @@
-"""Test the Arno Ultimate config flow."""
+"""Test the Arno Fan config flow."""
 
 import asyncio
 from collections.abc import Callable, Generator
@@ -12,7 +12,7 @@ from pytest_homeassistant.components.radio_frequency.common import (
     MockRadioFrequencyReceiverEntity,
 )
 
-from custom_components.arno_ultimate.const import (
+from custom_components.arno_fan.const import (
     CONF_LEVERS,
     CONF_POWER_SWITCH,
     CONF_RECEIVER,
@@ -20,7 +20,7 @@ from custom_components.arno_ultimate.const import (
     CONF_TRANSMITTER,
     DOMAIN,
 )
-from custom_components.arno_ultimate.models import ArnoUltimateButton as Button
+from custom_components.arno_fan.models import ArnoFanButton as Button
 from homeassistant.components.radio_frequency import DATA_COMPONENT
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -37,8 +37,8 @@ pytestmark = pytest.mark.usefixtures("init_radio_frequency")
 def no_delays() -> Generator[None]:
     """Skip the waits of the test step."""
     with (
-        patch("custom_components.arno_ultimate.config_flow.TEST_GAP", 0),
-        patch("custom_components.arno_ultimate.config_flow.TEST_POWER_ON_DELAY", 0),
+        patch("custom_components.arno_fan.config_flow.TEST_GAP", 0),
+        patch("custom_components.arno_fan.config_flow.TEST_POWER_ON_DELAY", 0),
     ):
         yield
 
@@ -116,7 +116,7 @@ async def test_create_entry(
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "Arno Ultimate"
+    assert result["title"] == "Arno Fan"
     assert result["data"] == {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: 0xEF}
     entry = entity_registry.async_get(TRANSMITTER)
     assert entry is not None
@@ -287,7 +287,7 @@ async def test_learn_times_out(
     """Test a remote that is never heard."""
     result = await pick(hass, await start(hass), **{CONF_RECEIVER: RECEIVER})
 
-    with patch("custom_components.arno_ultimate.config_flow.LEARN_TIMEOUT", 0.01):
+    with patch("custom_components.arno_fan.config_flow.LEARN_TIMEOUT", 0.01):
         result = await choose(hass, result, "learn")
         await hass.async_block_till_done()
     result = await hass.config_entries.flow.async_configure(result["flow_id"])

@@ -1,4 +1,4 @@
-"""Config flow for the Arno Ultimate integration."""
+"""Config flow for the Arno Fan integration."""
 
 import asyncio
 from typing import Any, override
@@ -29,7 +29,7 @@ from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, selector
 
-from .command import ArnoUltimateCommand, decode_remote_id
+from .command import ArnoFanCommand, decode_remote_id
 from .const import (
     CONF_LEVERS,
     CONF_POWER_SWITCH,
@@ -40,7 +40,7 @@ from .const import (
     FREQUENCY,
     MODULATION,
 )
-from .models import ULTIMATE_VX10, ArnoUltimateButton
+from .models import ULTIMATE_VX10, ArnoFanButton
 
 # Seconds between the two presses of the test
 TEST_GAP = 1.5
@@ -58,8 +58,8 @@ def _parse_remote_id(value: str) -> int:
     return remote_id
 
 
-class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Arno Ultimate."""
+class ArnoFanConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Handle a config flow for Arno Fan."""
 
     def __init__(self) -> None:
         """Initialize the flow."""
@@ -253,10 +253,10 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
         if power_up:
             await self._async_call_switch(SERVICE_TURN_ON)
             await asyncio.sleep(TEST_POWER_ON_DELAY)
-        command = ArnoUltimateCommand(
+        command = ArnoFanCommand(
             model=self._model,
             remote_id=self._data[CONF_REMOTE_ID],
-            button=ArnoUltimateButton.LIGHT,
+            button=ArnoFanButton.LIGHT,
         )
         try:
             await async_send_command(self.hass, self._data[CONF_TRANSMITTER], command)
@@ -351,4 +351,4 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
                 data=self._data,
                 unique_id=self.unique_id,
             )
-        return self.async_create_entry(title="Arno Ultimate", data=self._data)
+        return self.async_create_entry(title="Arno Fan", data=self._data)

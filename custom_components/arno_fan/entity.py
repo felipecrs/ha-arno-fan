@@ -1,4 +1,4 @@
-"""Base entity for the Arno Ultimate integration."""
+"""Base entity for the Arno Fan integration."""
 
 from typing import override
 
@@ -8,11 +8,11 @@ from homeassistant.components.radio_frequency import (
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from . import ArnoUltimateConfigEntry
+from . import ArnoFanConfigEntry
 from .const import CONF_TRANSMITTER, DOMAIN
 
 
-def device_info(entry: ArnoUltimateConfigEntry) -> DeviceInfo:
+def device_info(entry: ArnoFanConfigEntry) -> DeviceInfo:
     """Return the device of a config entry."""
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
@@ -22,14 +22,14 @@ def device_info(entry: ArnoUltimateConfigEntry) -> DeviceInfo:
     )
 
 
-class ArnoUltimateEntity(RadioFrequencyTransmitterConsumerEntity, RestoreEntity):
+class ArnoFanEntity(RadioFrequencyTransmitterConsumerEntity, RestoreEntity):
     """A part of the fan that the integration controls."""
 
     # No assumed_state: the frontend would show separate on and off buttons, and
     # a press is only sent when the state differs anyway
     _attr_has_entity_name = True
 
-    def __init__(self, entry: ArnoUltimateConfigEntry) -> None:
+    def __init__(self, entry: ArnoFanConfigEntry) -> None:
         """Initialize the entity."""
         self._controller = entry.runtime_data
         self._rf_transmitter_entity_id = entry.data[CONF_TRANSMITTER]
