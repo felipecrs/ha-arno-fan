@@ -38,7 +38,7 @@
           "remote_id": "Código"
         },
         "data_description": {
-          "remote_id": "O primeiro byte que o controle envia, em hexadecimal. Um controle do Arno Ultimate com todas as chaves para baixo envia EF."
+          "remote_id": "O primeiro byte que o controle envia, em hexadecimal. Um controle do Arno Ultimate VX10 com todas as chaves para baixo envia EF."
         },
         "description": "Para diagnóstico, ou para um ventilador com o qual a integração não foi testada.",
         "title": "Digitar o código"

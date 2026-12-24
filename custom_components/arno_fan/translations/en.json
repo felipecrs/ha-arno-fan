@@ -38,7 +38,7 @@
           "remote_id": "Code"
         },
         "data_description": {
-          "remote_id": "The first byte the remote sends, in hexadecimal. An Arno Ultimate remote with all levers down sends EF."
+          "remote_id": "The first byte the remote sends, in hexadecimal. An Arno Ultimate VX10 remote with all levers down sends EF."
         },
         "description": "For troubleshooting, or for a fan this integration wasn't tested with.",
         "title": "Type the code"

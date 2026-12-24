@@ -26,6 +26,8 @@ class ArnoFanButton(StrEnum):
 class FanModel:
     """A model of fan and its remote."""
 
+    # What the device page shows after the manufacturer
+    name: str
     # The second byte that a press of each button sends
     buttons: Mapping[ArnoFanButton, int]
     # The first byte is these 4 bits, then one bit for each lever of the remote
@@ -64,6 +66,7 @@ class FanModel:
 
 
 ULTIMATE_VX10: Final = FanModel(
+    name="Ultimate VX10",
     buttons={
         ArnoFanButton.LIGHT: 0x55,
         ArnoFanButton.POWER: 0xAA,

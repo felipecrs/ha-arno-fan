@@ -3,8 +3,10 @@
 import base64
 
 import pytest
+from pytest_homeassistant.common import load_json_object_fixture
 
 from custom_components.arno_fan.command import ArnoFanCommand
+from custom_components.arno_fan.const import DOMAIN
 from custom_components.arno_fan.models import ULTIMATE_VX10, ArnoFanButton
 from script.decode import main
 
@@ -29,6 +31,15 @@ def test_one_frame_broadlink_code(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out == f"1: {_LIGHT}, 1 frames\n"
 
 
+def test_captured_code(capsys: pytest.CaptureFixture[str]) -> None:
+    """Test a capture that has the carrier before its pulses."""
+    main([load_json_object_fixture("learned_codes.json", DOMAIN)["power"]])
+
+    assert capsys.readouterr().out == (
+        "1: ID 0xEF (levers up: none), button 0xAA (power), 7 frames\n"
+    )
+
+
 def test_esphome_log(capsys: pytest.CaptureFixture[str]) -> None:
     """Test a raw dump pasted with the prefixes of an ESPHome log."""
     lines = [
@@ -40,8 +51,8 @@ def test_esphome_log(capsys: pytest.CaptureFixture[str]) -> None:
     lines[0] = lines[0].replace("  ", " Received Raw:", 1)
     colored = "\n".join(f"\x1b[0;32m{line}\x1b[0m" for line in lines)
 
-    main([colored, "100, -100"])
+    main([colored, "100, -100", str(_TIMINGS)])
 
     assert capsys.readouterr().out == (
-        f"1: {_LIGHT}, 6 frames\n2: no frame of this protocol\n"
+        f"1: {_LIGHT}, 6 frames\n2: no frame of this protocol\n3: {_LIGHT}, 6 frames\n"
     )

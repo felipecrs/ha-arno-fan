@@ -17,7 +17,7 @@ def device_info(entry: ArnoFanConfigEntry) -> DeviceInfo:
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
         manufacturer="Arno",
-        model="Ultimate",
+        model=entry.runtime_data.model.name,
         name=entry.title,
     )
 

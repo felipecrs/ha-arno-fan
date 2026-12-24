@@ -28,8 +28,8 @@ async def test_setup_and_unload(
 
     assert entry.state is ConfigEntryState.LOADED
     devices = dr.async_entries_for_config_entry(device_registry, entry.entry_id)
-    assert [(device.name, device.manufacturer) for device in devices] == [
-        ("Arno Fan", "Arno")
+    assert [(device.name, device.manufacturer, device.model) for device in devices] == [
+        ("Arno Fan", "Arno", "Ultimate VX10")
     ]
     assert {
         entity.entity_id
