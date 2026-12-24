@@ -312,23 +312,27 @@ async def test_press_without_a_power_switch_to_reach(
 
 
 @pytest.mark.parametrize(
-    ("button", "entity_id"), [(Button.LIGHT, LIGHT), (Button.POWER, FAN)]
+    ("button", "entity_id", "sent"),
+    [(Button.LIGHT, LIGHT, []), (Button.POWER, FAN, [Button.POWER])],
 )
-async def test_press_again_while_the_fan_starts(
+async def test_press_while_the_fan_starts(
     hass: HomeAssistant,
     with_switch: None,
     setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
     remote: Remote,
     button: Button,
     entity_id: str,
+    sent: list[Button],
 ) -> None:
-    """Test that pressing again before the fan takes it doesn't turn it off."""
+    """Test that Home Assistant does what a press asked of a starting fan."""
     await setup_integration()
     hass.states.async_set(SWITCH, "on")
     await hass.async_block_till_done()
 
     await remote.press(button, after=0.5)
 
+    assert transmitter.buttons == sent
     assert state(hass, entity_id).state == STATE_ON
 
 
