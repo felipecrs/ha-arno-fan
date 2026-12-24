@@ -11,8 +11,10 @@ from pytest_homeassistant.components.radio_frequency.common import (
 
 from custom_components.arno_fan.command import ArnoFanCommand
 from custom_components.arno_fan.models import ArnoFanButton as Button
+from homeassistant.components.radio_frequency import RadioFrequencyReceivedSignal
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers.event import async_track_state_change_event
 
 from .conftest import FAN, LIGHT, REMOTE, SWITCH, TIMER, FakeClock, Transmitter, signal
 from .test_entities import call
@@ -107,6 +109,30 @@ async def test_a_held_button_counts_once(
 
     await remote.press(Button.LIGHT, after=1.1)
     assert state(hass, LIGHT).state == STATE_OFF
+
+
+async def test_a_press_delivered_frame_by_frame(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    rf_receiver: MockRadioFrequencyReceiverEntity,
+) -> None:
+    """Test a receiver that ends a signal at each sync mark.
+
+    ESPHome does with an idle time shorter than the mark. A signal then holds a
+    single frame, without the durations at its ends.
+    """
+    await setup_integration()
+    timings = signal(Button.LIGHT).timings
+    events = []
+    async_track_state_change_event(hass, [REMOTE], events.append)
+
+    for start in range(1, len(timings), 48):
+        frame = RadioFrequencyReceivedSignal(timings=timings[start + 1 : start + 47])
+        rf_receiver._handle_received_signal(frame)
+    await hass.async_block_till_done()
+
+    assert len(events) == 1
+    assert state(hass, LIGHT).state == STATE_ON
 
 
 async def test_own_presses_are_ignored(
