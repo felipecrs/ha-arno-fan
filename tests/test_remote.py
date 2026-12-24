@@ -165,8 +165,12 @@ async def test_a_press_during_a_wait_is_not_undone(
     await remote.press(Button.POWER)
     clock.now += 9
 
+    pressed: list[Button] = []
+
     async def press_while_waiting(delay: float) -> None:
-        rf_receiver._handle_received_signal(signal(Button.LIGHT))
+        if not pressed:
+            pressed.append(Button.LIGHT)
+            rf_receiver._handle_received_signal(signal(Button.LIGHT))
         await clock.sleep(delay)
 
     monkeypatch.setattr(

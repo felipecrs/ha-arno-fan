@@ -548,3 +548,80 @@ async def test_unload_stops_the_speed_steps(
     await call(hass, FAN, "set_percentage", percentage=16)
 
     assert transmitter.buttons == []
+
+
+async def test_quick_speed_steps_add_up(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+) -> None:
+    """Test that a step asked for while another is pending isn't lost."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on", percentage=50)
+    transmitter.clear()
+
+    await asyncio.gather(
+        call(hass, FAN, "increase_speed"), call(hass, FAN, "increase_speed")
+    )
+
+    assert transmitter.buttons == [Button.INCREASE, Button.INCREASE]
+    assert attributes(hass)["percentage"] == 83
+
+
+@pytest.mark.parametrize(
+    ("service", "step", "state", "percentage"),
+    [
+        pytest.param("increase_speed", 20, STATE_ON, 83, id="up"),
+        pytest.param("decrease_speed", 20, STATE_ON, 33, id="down"),
+        pytest.param("decrease_speed", 100, STATE_OFF, 50, id="to_off"),
+    ],
+)
+async def test_speed_steps_by_percentage(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    service: str,
+    step: int,
+    state: str,
+    percentage: int,
+) -> None:
+    """Test a step of a chosen size."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on", percentage=50)
+
+    await call(hass, FAN, service, percentage_step=step)
+
+    assert_states(hass, state, STATE_OFF)
+    assert attributes(hass)["percentage"] == percentage
+
+
+async def test_power_cycle_ends_a_wait(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that a waiting command doesn't sit out a wait that no longer holds."""
+    await setup_integration()
+    await call(hass, FAN, "turn_on")
+    await call(hass, FAN, "turn_off")
+    clock.now += 9
+    transmitter.clear()
+    started = clock.now
+    cycled: list[bool] = []
+
+    async def cycle_power(delay: float) -> None:
+        await clock.sleep(delay)
+        if not cycled:
+            cycled.append(True)
+            hass.states.async_set(SWITCH, "off")
+            hass.states.async_set(SWITCH, "on")
+
+    monkeypatch.setattr(
+        "custom_components.arno_ultimate.controller._sleep", cycle_power
+    )
+    await call(hass, FAN, "turn_on")
+
+    # A step of the wait, then the second the fan needs after power-up
+    assert transmitter.presses == [(started + 2, Button.POWER)]

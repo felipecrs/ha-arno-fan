@@ -69,7 +69,7 @@
           "remote_id": "The first byte the remote sends, in hexadecimal. The Ultimate Eco Energy remote uses 0xEF.",
           "transmitter": "The transmitter that sends the commands to the fan."
         },
-        "description": "After you submit, Home Assistant toggles the fan's light twice to check that it works. If the power switch is off, it turns it on first."
+        "description": "After you submit, Home Assistant toggles the fan's light twice to check that it works. If the power switch is off, it turns it on for this and off again after."
       }
     }
   },

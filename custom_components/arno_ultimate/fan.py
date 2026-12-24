@@ -116,6 +116,34 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
         await self.async_turn_on(percentage)
 
     @override
+    async def async_increase_speed(self, percentage_step: int | None = None) -> None:
+        """Increase the speed of the fan."""
+        await self._async_step(1, percentage_step)
+
+    @override
+    async def async_decrease_speed(self, percentage_step: int | None = None) -> None:
+        """Decrease the speed of the fan."""
+        await self._async_step(-1, percentage_step)
+
+    async def _async_step(self, sign: int, percentage_step: int | None) -> None:
+        """Step the speed from what it is after the commands ahead of this one.
+
+        The base class reads the speed before that, so two quick steps would
+        ask for the same one.
+        """
+
+        def new_level(level: int) -> int:
+            if percentage_step is None:
+                return level + sign
+            percentage = ranged_value_to_percentage((1, SPEED_COUNT), level)
+            percentage += sign * percentage_step
+            return _level(min(percentage, 100)) if percentage > 0 else 0
+
+        await self._controller.async_adjust_fan_speed(
+            self._send_command, self._context, new_level
+        )
+
+    @override
     async def async_set_direction(self, direction: str) -> None:
         """Set the direction, turning the fan on first."""
         await self._controller.async_set_direction(

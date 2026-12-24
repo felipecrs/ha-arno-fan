@@ -139,7 +139,11 @@ def switch_calls(hass: HomeAssistant) -> list[ServiceCall]:
         calls.append(call)
         hass.states.async_set(SWITCH, "on")
 
+    async def turn_off(call: ServiceCall) -> None:
+        hass.states.async_set(SWITCH, "off")
+
     hass.services.async_register("switch", "turn_on", turn_on)
+    hass.services.async_register("switch", "turn_off", turn_off)
     return calls
 
 

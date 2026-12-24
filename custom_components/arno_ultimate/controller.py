@@ -224,14 +224,15 @@ class ArnoUltimateController:
     # Sending
 
     async def _async_wait_ready(self) -> None:
-        while True:
+        while self._can_send:
             now = _now()
             until = self._ready_at
             if self._blocked_from <= now < self._blocked_until:
                 until = max(until, self._blocked_until)
             if now >= until:
                 return
-            await _sleep(until - now)
+            # In short steps, so that a power cycle or an unload ends the wait
+            await _sleep(min(until - now, 1))
 
     @property
     def _can_send(self) -> bool:
@@ -294,20 +295,43 @@ class ArnoUltimateController:
     ) -> None:
         """Turn the fan on, at a speed level if one is given."""
         async with self._lock:
-            if not await self._async_ensure_fan_on(send, context) or level is None:
-                return
-            while self._can_send and self.fan_on and self.level != level:
-                await self._async_step_speed(level, send)
+            await self._async_run_fan(send, context, level)
+
+    async def async_adjust_fan_speed(
+        self,
+        send: SendCommand,
+        context: Context | None,
+        new_level: Callable[[int], int],
+    ) -> None:
+        """Change the speed from the one the fan has when this call gets its turn.
+
+        A level below the first turns the fan off.
+        """
+        async with self._lock:
+            level = new_level(self.level)
+            if level < 1:
+                await self._async_stop_fan(send)
+            else:
+                await self._async_run_fan(send, context, min(level, SPEED_COUNT))
 
     async def async_turn_fan_off(self, send: SendCommand) -> None:
         """Turn the fan off."""
         async with self._lock:
-            if await self._async_press(
-                ArnoUltimateButton.POWER, send, lambda: self.fan_on
-            ):
-                self.fan_on = False
-                self._async_block(STOP_GRACE, STOP_BLOCK)
-                self._async_notify()
+            await self._async_stop_fan(send)
+
+    async def _async_run_fan(
+        self, send: SendCommand, context: Context | None, level: int | None
+    ) -> None:
+        if not await self._async_ensure_fan_on(send, context) or level is None:
+            return
+        while self._can_send and self.fan_on and self.level != level:
+            await self._async_step_speed(level, send)
+
+    async def _async_stop_fan(self, send: SendCommand) -> None:
+        if await self._async_press(ArnoUltimateButton.POWER, send, lambda: self.fan_on):
+            self.fan_on = False
+            self._async_block(STOP_GRACE, STOP_BLOCK)
+            self._async_notify()
 
     async def async_set_direction(
         self, direction: str, send: SendCommand, context: Context | None

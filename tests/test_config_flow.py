@@ -111,6 +111,10 @@ async def test_power_switch_is_turned_on_for_the_test(
     assert result["step_id"] == "test"
     assert len(switch_calls) == 1
     assert transmitter.buttons == [Button.LIGHT, Button.LIGHT]
+    # Off again, so that the integration starts out knowing the fan's state
+    state = hass.states.get(SWITCH)
+    assert state is not None
+    assert state.state == "off"
 
 
 async def test_invalid_remote_id(
@@ -397,3 +401,24 @@ async def test_learn_with_a_receiver_that_disappeared(
     result = await hass.config_entries.flow.async_configure(result["flow_id"])
 
     assert result["step_id"] == "learn_failed"
+
+
+async def test_a_cleared_field_stays_cleared(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+) -> None:
+    """Test that an error doesn't bring back a field the user removed."""
+    entry = await setup_integration()
+    result = await entry.start_reconfigure_flow(hass)
+
+    result = await configure(
+        hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: "zz"}
+    )
+
+    suggested = {
+        str(marker): (marker.description or {}).get("suggested_value")
+        for marker in result["data_schema"].schema
+    }
+    assert suggested[CONF_POWER_SWITCH] is None
+    assert suggested[CONF_REMOTE_ID] == "zz"

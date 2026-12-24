@@ -42,8 +42,10 @@ Install the integration from the Marketplace. Once it's installed, Home Assistan
 | **Power switch** | Optional. A switch that cuts all power to the fan. |
 | **Remote ID** | The first byte the remote sends, in hexadecimal. The Ultimate Eco Energy remote uses `0xEF`. |
 
-Home Assistant then toggles the fan's light twice, so you can check that the signals reach it. If the power switch is off, it turns it on first.
+Home Assistant then toggles the fan's light twice, so you can check that the signals reach it. If the power switch is off, it turns it on for this and off again after.
 If the light doesn't react and you chose a receiver, select **Learn the ID from the remote** and press a button on the remote.
+
+Home Assistant can't read the fan, so it starts out taking the light and the fan as off. Turn both off before you add it, or turn the power switch off and on afterwards.
 
 ## Supported functionality
 
@@ -53,7 +55,7 @@ If the light doesn't react and you chose a receiver, select **Learn the ID from 
 | --- | --- |
 | **Fan** | Turns the fan on and off, with six speeds and forward or reverse. |
 | **Light** | Turns the fan's light on and off. |
-| **Remote** | With a receiver, an event for each press of the physical remote: light, power, speed up, speed down, and direction. |
+| **Remote** | With a receiver, an event for each press of the physical remote: light, power, speed up, speed down, and direction. Home Assistant follows the remote through it, so keep it enabled. |
 
 ### Behavior
 
@@ -62,7 +64,7 @@ The fan reports nothing back, and its remote only toggles things and steps the s
 - **Speed**: Home Assistant gets there one press at a time, and the fan keeps it while off.
 - **Direction and speed while off**: setting one turns the fan on first.
 - **Waits**: presses are sent at least 1 second apart, and 3 seconds after turning the fan on. After you turn the fan off, presses are still sent for 8 seconds, then none until 25 seconds have passed. After a change of direction, none is sent for 25 seconds. Commands you give meanwhile are sent when the wait ends.
-- **Power switch**: turning the switch off resets the fan to off, full speed, and forward. When power comes back, the light is on and the fan is off. Turning the fan on while unpowered turns the switch on and then the light off. Turning the light on while unpowered only turns the switch on. A switch that was on and becomes unavailable for more than 3 seconds counts as turned off.
+- **Power switch**: turning the switch off resets the fan to off, full speed, and forward. When power comes back, the light is on and the fan is off. Turning the fan on while unpowered turns the switch on and then the light off. Turning the light on while unpowered only turns the switch on. A switch that was on and stops reporting on or off for more than 3 seconds counts as turned off.
 - **Unavailable**: the fan and the light are unavailable while the transmitter or the power switch is.
 
 ## Reconfiguration

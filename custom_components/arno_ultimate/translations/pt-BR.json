@@ -69,7 +69,7 @@
           "remote_id": "O primeiro byte que o controle envia, em hexadecimal. O controle do Ultimate Eco Energy usa 0xEF.",
           "transmitter": "O transmissor que envia os comandos ao ventilador."
         },
-        "description": "Ao enviar, o Home Assistant alterna a luz do ventilador duas vezes para verificar se funciona. Se o interruptor de energia estiver desligado, ele é ligado primeiro."
+        "description": "Ao enviar, o Home Assistant alterna a luz do ventilador duas vezes para verificar se funciona. Se o interruptor de energia estiver desligado, ele é ligado para o teste e desligado em seguida."
       }
     }
   },

@@ -18,7 +18,12 @@ from homeassistant.config_entries import (
     ConfigFlow,
     ConfigFlowResult,
 )
-from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_ON, STATE_ON
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+    STATE_ON,
+)
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.exceptions import HomeAssistantError
@@ -130,7 +135,8 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         schema[probatio.Required(CONF_REMOTE_ID)] = selector.TextSelector()
 
-        suggested = {**self._data, **(user_input or {})}
+        # What was submitted, so that a cleared field stays cleared
+        suggested = dict(self._data if user_input is None else user_input)
         remote_id = suggested.get(CONF_REMOTE_ID, DEFAULT_REMOTE_ID)
         if isinstance(remote_id, int):
             suggested[CONF_REMOTE_ID] = f"0x{remote_id:02X}"
@@ -181,22 +187,33 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_menu(step_id="test_failed", menu_options=["retry"])
 
     async def _async_toggle_light_twice(self) -> None:
-        """Toggle the light and back, powering the fan up first if needed."""
+        """Toggle the light and back, powering the fan up for it if needed."""
         power_switch = self._data.get(CONF_POWER_SWITCH)
-        if power_switch and not self.hass.states.is_state(power_switch, STATE_ON):
-            await self.hass.services.async_call(
-                SWITCH_DOMAIN,
-                SERVICE_TURN_ON,
-                {ATTR_ENTITY_ID: power_switch},
-                blocking=True,
-            )
+        power_up = power_switch is not None and not self.hass.states.is_state(
+            power_switch, STATE_ON
+        )
+        if power_up:
+            await self._async_call_switch(SERVICE_TURN_ON)
             await asyncio.sleep(TEST_POWER_ON_DELAY)
         command = ArnoUltimateCommand(
             remote_id=self._data[CONF_REMOTE_ID], button=ArnoUltimateButton.LIGHT
         )
-        await async_send_command(self.hass, self._data[CONF_TRANSMITTER], command)
-        await asyncio.sleep(TEST_GAP)
-        await async_send_command(self.hass, self._data[CONF_TRANSMITTER], command)
+        try:
+            await async_send_command(self.hass, self._data[CONF_TRANSMITTER], command)
+            await asyncio.sleep(TEST_GAP)
+            await async_send_command(self.hass, self._data[CONF_TRANSMITTER], command)
+        finally:
+            # Powering up lit the light, which the integration wouldn't know
+            if power_up:
+                await self._async_call_switch(SERVICE_TURN_OFF)
+
+    async def _async_call_switch(self, service: str) -> None:
+        await self.hass.services.async_call(
+            SWITCH_DOMAIN,
+            service,
+            {ATTR_ENTITY_ID: self._data[CONF_POWER_SWITCH]},
+            blocking=True,
+        )
 
     async def async_step_learn(
         self, user_input: dict[str, Any] | None = None
