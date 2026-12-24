@@ -6,6 +6,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_POWER_SWITCH, CONF_REMOTE_ID
 from .controller import ArnoUltimateController
+from .models import ULTIMATE_VX10
 
 PLATFORMS: list[Platform] = [
     Platform.EVENT,
@@ -23,6 +24,7 @@ async def async_setup_entry(
     """Set up Arno Ultimate from a config entry."""
     controller = ArnoUltimateController(
         hass,
+        model=ULTIMATE_VX10,
         remote_id=entry.data[CONF_REMOTE_ID],
         power_switch=entry.data.get(CONF_POWER_SWITCH),
     )

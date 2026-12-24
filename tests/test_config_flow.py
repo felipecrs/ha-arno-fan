@@ -12,14 +12,15 @@ from pytest_homeassistant.components.radio_frequency.common import (
     MockRadioFrequencyReceiverEntity,
 )
 
-from custom_components.arno_ultimate.command import ArnoUltimateButton as Button
 from custom_components.arno_ultimate.const import (
+    CONF_LEVERS,
     CONF_POWER_SWITCH,
     CONF_RECEIVER,
     CONF_REMOTE_ID,
     CONF_TRANSMITTER,
     DOMAIN,
 )
+from custom_components.arno_ultimate.models import ArnoUltimateButton as Button
 from homeassistant.components.radio_frequency import DATA_COMPONENT
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -59,6 +60,33 @@ async def choose(hass: HomeAssistant, result: Any, option: str) -> Any:
     return await configure(hass, result, {"next_step_id": option})
 
 
+async def pick(hass: HomeAssistant, result: Any, **data: str) -> Any:
+    """Pick the entities, up to the ways to set the remote's ID."""
+    result = await configure(hass, result, {CONF_TRANSMITTER: TRANSMITTER, **data})
+    assert result["step_id"] == "remote"
+    return result
+
+
+async def set_levers(hass: HomeAssistant, result: Any, *levers: str) -> Any:
+    """Set the remote's ID by its levers."""
+    result = await choose(hass, result, "levers")
+    return await configure(hass, result, {CONF_LEVERS: list(levers)})
+
+
+async def type_id(hass: HomeAssistant, result: Any, value: str) -> Any:
+    """Set the remote's ID by typing it."""
+    result = await choose(hass, result, "manual")
+    return await configure(hass, result, {CONF_REMOTE_ID: value})
+
+
+def suggested(result: Any) -> dict[str, Any]:
+    """Return what a form is filled in with."""
+    return {
+        str(marker): (marker.description or {}).get("suggested_value")
+        for marker in result["data_schema"].schema
+    }
+
+
 async def test_create_entry(
     hass: HomeAssistant,
     rf_entity: MockRadioFrequencyEntity,
@@ -68,11 +96,17 @@ async def test_create_entry(
     """Test picking a transmitter, testing it and finishing."""
     result = await start(hass)
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {}
+    assert CONF_REMOTE_ID not in result["data_schema"].schema
 
-    result = await configure(
-        hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: "0xEF"}
-    )
+    result = await pick(hass, result)
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["levers", "manual"]
+    result = await choose(hass, result, "levers")
+    assert result["type"] is FlowResultType.FORM
+    assert suggested(result) == {CONF_LEVERS: []}
+
+    # No lever checked sends no key at all
+    result = await configure(hass, result, {})
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "test"
     assert result["menu_options"] == ["finish", "retry"]
@@ -89,6 +123,31 @@ async def test_create_entry(
     assert result["result"].unique_id == f"{entry.id}_ef"
 
 
+@pytest.mark.parametrize(
+    ("levers", "remote_id"),
+    [
+        ([], "0xEF"),
+        (["1"], "0xE7"),
+        (["2"], "0xEB"),
+        (["3"], "0xED"),
+        (["4"], "0xEE"),
+        (["1", "3"], "0xE5"),
+        (["1", "2", "3", "4"], "0xE0"),
+    ],
+)
+async def test_levers(
+    hass: HomeAssistant,
+    rf_entity: MockRadioFrequencyEntity,
+    transmitter: Transmitter,
+    levers: list[str],
+    remote_id: str,
+) -> None:
+    """Test the ID that each setting of the levers gives."""
+    result = await set_levers(hass, await pick(hass, await start(hass)), *levers)
+
+    assert result["description_placeholders"] == {"remote_id": remote_id}
+
+
 async def test_power_switch_is_turned_on_for_the_test(
     hass: HomeAssistant,
     rf_entity: MockRadioFrequencyEntity,
@@ -96,17 +155,10 @@ async def test_power_switch_is_turned_on_for_the_test(
     switch_calls: list[ServiceCall],
 ) -> None:
     """Test that the light is tested with the fan powered."""
-    result = await start(hass)
+    result = await pick(hass, await start(hass), **{CONF_POWER_SWITCH: SWITCH})
+    assert not switch_calls
 
-    result = await configure(
-        hass,
-        result,
-        {
-            CONF_TRANSMITTER: TRANSMITTER,
-            CONF_POWER_SWITCH: SWITCH,
-            CONF_REMOTE_ID: "ef",
-        },
-    )
+    result = await set_levers(hass, result)
 
     assert result["step_id"] == "test"
     assert len(switch_calls) == 1
@@ -117,22 +169,34 @@ async def test_power_switch_is_turned_on_for_the_test(
     assert state.state == "off"
 
 
-async def test_invalid_remote_id(
+async def test_typed_id(
     hass: HomeAssistant, rf_entity: MockRadioFrequencyEntity, transmitter: Transmitter
 ) -> None:
-    """Test that the remote ID must be one byte of hex."""
-    result = await start(hass)
+    """Test typing the ID, which must be one byte of hex."""
+    result = await choose(hass, await pick(hass, await start(hass)), "manual")
+    assert suggested(result) == {CONF_REMOTE_ID: "0xEF"}
 
     for value in ("zz", "0x100"):
-        result = await configure(
-            hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: value}
-        )
+        result = await configure(hass, result, {CONF_REMOTE_ID: value})
         assert result["errors"] == {CONF_REMOTE_ID: "invalid_remote_id"}
+        assert suggested(result) == {CONF_REMOTE_ID: value}
 
-    result = await configure(
-        hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: "12"}
-    )
-    assert result["step_id"] == "test"
+    result = await configure(hass, result, {CONF_REMOTE_ID: "12"})
+    result = await choose(hass, result, "finish")
+
+    assert result["data"][CONF_REMOTE_ID] == 0x12
+
+
+async def test_retry_keeps_the_levers(
+    hass: HomeAssistant, rf_entity: MockRadioFrequencyEntity, transmitter: Transmitter
+) -> None:
+    """Test that going back shows the levers as they were tried."""
+    result = await set_levers(hass, await pick(hass, await start(hass)), "2")
+
+    result = await choose(hass, result, "retry")
+    result = await choose(hass, await pick(hass, result), "levers")
+
+    assert suggested(result) == {CONF_LEVERS: ["2"]}
 
 
 async def test_no_transmitters(hass: HomeAssistant) -> None:
@@ -164,10 +228,7 @@ async def test_failed_test_can_be_retried(
         raise HomeAssistantError("Offline")
 
     rf_entity.async_send_command = fail  # type: ignore[method-assign]
-    result = await start(hass)
-    result = await configure(
-        hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: "EF"}
-    )
+    result = await set_levers(hass, await pick(hass, await start(hass)))
     assert result["step_id"] == "test_failed"
 
     result = await choose(hass, result, "retry")
@@ -183,14 +244,12 @@ async def test_already_configured(
 ) -> None:
     """Test that a fan is added once."""
     mock_config_entry.add_to_hass(hass)
-    result = await start(hass)
 
-    result = await configure(
-        hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: "EF"}
-    )
+    result = await set_levers(hass, await pick(hass, await start(hass)))
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+    assert not transmitter.buttons
 
 
 async def test_learn_remote_id(
@@ -200,17 +259,8 @@ async def test_learn_remote_id(
     transmitter: Transmitter,
 ) -> None:
     """Test taking the remote ID from the remote."""
-    result = await start(hass)
-    result = await configure(
-        hass,
-        result,
-        {
-            CONF_TRANSMITTER: TRANSMITTER,
-            CONF_RECEIVER: RECEIVER,
-            CONF_REMOTE_ID: "EF",
-        },
-    )
-    assert result["menu_options"] == ["finish", "learn", "retry"]
+    result = await pick(hass, await start(hass), **{CONF_RECEIVER: RECEIVER})
+    assert result["menu_options"] == ["learn", "levers", "manual"]
 
     result = await choose(hass, result, "learn")
     assert result["type"] is FlowResultType.SHOW_PROGRESS
@@ -235,22 +285,14 @@ async def test_learn_times_out(
     transmitter: Transmitter,
 ) -> None:
     """Test a remote that is never heard."""
-    result = await start(hass)
-    result = await configure(
-        hass,
-        result,
-        {
-            CONF_TRANSMITTER: TRANSMITTER,
-            CONF_RECEIVER: RECEIVER,
-            CONF_REMOTE_ID: "EF",
-        },
-    )
+    result = await pick(hass, await start(hass), **{CONF_RECEIVER: RECEIVER})
 
     with patch("custom_components.arno_ultimate.config_flow.LEARN_TIMEOUT", 0.01):
         result = await choose(hass, result, "learn")
         await hass.async_block_till_done()
     result = await hass.config_entries.flow.async_configure(result["flow_id"])
     assert result["step_id"] == "learn_failed"
+    assert result["menu_options"] == ["learn", "levers", "retry"]
 
     result = await choose(hass, result, "retry")
     assert result["step_id"] == "user"
@@ -270,9 +312,9 @@ async def test_reconfigure(
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "reconfigure"
 
-    result = await configure(
-        hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: "0x12"}
-    )
+    result = await pick(hass, result)
+    assert result["menu_options"] == ["keep", "levers", "manual"]
+    result = await type_id(hass, result, "0x12")
     result = await choose(hass, result, "finish")
     await hass.async_block_till_done()
 
@@ -283,6 +325,54 @@ async def test_reconfigure(
     assert transmitter_entry is not None
     assert entry.unique_id == f"{transmitter_entry.id}_12"
     assert entity_registry.async_get(REMOTE) is None
+
+
+async def test_reconfigure_keeps_the_id(
+    hass: HomeAssistant,
+    entry_data: dict[str, Any],
+    switch_calls: list[ServiceCall],
+    setup_integration: Callable[[], Any],
+) -> None:
+    """Test changing the entities of a fan with an ID no lever setting sends."""
+    entry_data[CONF_REMOTE_ID] = 0x12
+    entry = await setup_integration()
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await pick(hass, result, **{CONF_POWER_SWITCH: SWITCH})
+    # What was tried before going back is not what "keep" keeps
+    result = await set_levers(hass, result)
+    result = await choose(hass, result, "retry")
+    result = await pick(hass, result, **{CONF_POWER_SWITCH: SWITCH})
+    result = await choose(hass, result, "keep")
+    result = await choose(hass, result, "finish")
+    await hass.async_block_till_done()
+
+    assert entry.data == {
+        CONF_TRANSMITTER: TRANSMITTER,
+        CONF_POWER_SWITCH: SWITCH,
+        CONF_REMOTE_ID: 0x12,
+    }
+
+
+@pytest.mark.parametrize(
+    ("remote_id", "levers"),
+    [(0xEF, []), (0xE5, ["1", "3"]), (0x12, [])],
+)
+async def test_reconfigure_shows_the_levers(
+    hass: HomeAssistant,
+    entry_data: dict[str, Any],
+    setup_integration: Callable[[], Any],
+    remote_id: int,
+    levers: list[str],
+) -> None:
+    """Test that the levers start as the current ID has them."""
+    entry_data[CONF_REMOTE_ID] = remote_id
+    entry = await setup_integration()
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await choose(hass, await pick(hass, result), "levers")
+
+    assert suggested(result) == {CONF_LEVERS: levers}
 
 
 async def test_reconfigure_keeps_a_receiver_that_is_not_loaded(
@@ -296,26 +386,12 @@ async def test_reconfigure_keeps_a_receiver_that_is_not_loaded(
 
     result = await entry.start_reconfigure_flow(hass)
     assert CONF_RECEIVER in result["data_schema"].schema
-    result = await configure(
-        hass,
-        result,
-        {
-            CONF_TRANSMITTER: TRANSMITTER,
-            CONF_RECEIVER: RECEIVER,
-            CONF_REMOTE_ID: "EF",
-        },
-    )
+    result = await pick(hass, result, **{CONF_RECEIVER: RECEIVER})
+    result = await choose(hass, result, "keep")
     result = await choose(hass, result, "retry")
     assert result["step_id"] == "reconfigure"
-    result = await configure(
-        hass,
-        result,
-        {
-            CONF_TRANSMITTER: TRANSMITTER,
-            CONF_RECEIVER: RECEIVER,
-            CONF_REMOTE_ID: "EF",
-        },
-    )
+    result = await pick(hass, result, **{CONF_RECEIVER: RECEIVER})
+    result = await choose(hass, result, "keep")
     result = await choose(hass, result, "finish")
     await hass.async_block_till_done()
 
@@ -336,9 +412,7 @@ async def test_reconfigure_to_a_fan_that_is_already_added(
     )
 
     result = await entry.start_reconfigure_flow(hass)
-    result = await configure(
-        hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: "12"}
-    )
+    result = await type_id(hass, await pick(hass, result), "12")
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
@@ -357,16 +431,7 @@ async def test_learned_fan_is_already_added(
     MockConfigEntry(domain=DOMAIN, unique_id=f"{transmitter_entry.id}_5a").add_to_hass(
         hass
     )
-    result = await start(hass)
-    result = await configure(
-        hass,
-        result,
-        {
-            CONF_TRANSMITTER: TRANSMITTER,
-            CONF_RECEIVER: RECEIVER,
-            CONF_REMOTE_ID: "EF",
-        },
-    )
+    result = await pick(hass, await start(hass), **{CONF_RECEIVER: RECEIVER})
     result = await choose(hass, result, "learn")
     await asyncio.sleep(0)
     rf_receiver._handle_received_signal(signal(Button.LIGHT, 0x5A))
@@ -384,16 +449,7 @@ async def test_learn_with_a_receiver_that_disappeared(
     transmitter: Transmitter,
 ) -> None:
     """Test a receiver that is gone by the time of learning."""
-    result = await start(hass)
-    result = await configure(
-        hass,
-        result,
-        {
-            CONF_TRANSMITTER: TRANSMITTER,
-            CONF_RECEIVER: RECEIVER,
-            CONF_REMOTE_ID: "EF",
-        },
-    )
+    result = await pick(hass, await start(hass), **{CONF_RECEIVER: RECEIVER})
     await rf_receiver.async_remove()
 
     result = await choose(hass, result, "learn")
@@ -408,17 +464,11 @@ async def test_a_cleared_field_stays_cleared(
     with_switch: None,
     setup_integration: Callable[[], Any],
 ) -> None:
-    """Test that an error doesn't bring back a field the user removed."""
+    """Test that going back doesn't restore a field the user removed."""
     entry = await setup_integration()
     result = await entry.start_reconfigure_flow(hass)
 
-    result = await configure(
-        hass, result, {CONF_TRANSMITTER: TRANSMITTER, CONF_REMOTE_ID: "zz"}
-    )
+    result = await choose(hass, await pick(hass, result), "keep")
+    result = await choose(hass, result, "retry")
 
-    suggested = {
-        str(marker): (marker.description or {}).get("suggested_value")
-        for marker in result["data_schema"].schema
-    }
-    assert suggested[CONF_POWER_SWITCH] is None
-    assert suggested[CONF_REMOTE_ID] == "zz"
+    assert suggested(result)[CONF_POWER_SWITCH] is None

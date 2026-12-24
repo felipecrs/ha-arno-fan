@@ -11,7 +11,7 @@ from pytest_homeassistant.common import (
     mock_restore_cache_with_extra_data,
 )
 
-from custom_components.arno_ultimate.command import ArnoUltimateButton as Button
+from custom_components.arno_ultimate.models import ArnoUltimateButton as Button
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant, State
 from homeassistant.util import dt as dt_util

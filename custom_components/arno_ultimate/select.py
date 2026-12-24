@@ -7,7 +7,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import ArnoUltimateConfigEntry
-from .const import TIMER_HOURS
 from .entity import ArnoUltimateEntity
 
 PARALLEL_UPDATES = 0
@@ -15,9 +14,6 @@ PARALLEL_UPDATES = 0
 
 def _option(hours: int) -> str:
     return f"{hours}h" if hours else "off"
-
-
-_HOURS = {_option(hours): hours for hours in TIMER_HOURS}
 
 
 async def async_setup_entry(
@@ -32,13 +28,16 @@ async def async_setup_entry(
 class ArnoUltimateTimer(ArnoUltimateEntity, SelectEntity):
     """The timer that turns the fan off."""
 
-    _attr_options = list(_HOURS)
     _attr_translation_key = "timer"
 
     def __init__(self, entry: ArnoUltimateConfigEntry) -> None:
         """Initialize the timer."""
         super().__init__(entry)
         self._attr_unique_id = entry.entry_id
+        self._hours = {
+            _option(hours): hours for hours in self._controller.model.timer_hours
+        }
+        self._attr_options = list(self._hours)
 
     @property
     @override
@@ -50,5 +49,5 @@ class ArnoUltimateTimer(ArnoUltimateEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         """Set the timer, turning the fan on first."""
         await self._controller.async_set_timer(
-            _HOURS[option], self._send_command, self._context
+            self._hours[option], self._send_command, self._context
         )

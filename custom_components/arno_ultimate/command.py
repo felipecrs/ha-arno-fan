@@ -8,12 +8,12 @@ is a zero. The sync mark of the next frame is part of the mark of the last bit.
 """
 
 from collections import Counter
-from enum import IntEnum
 from typing import Final, override
 
 from rf_protocols import RadioFrequencyCommand
 
 from .const import FREQUENCY, MODULATION
+from .models import ArnoUltimateButton, FanModel
 
 # Durations in microseconds, as a Broadlink RM4 Pro learned them from the remote
 _PREAMBLE_PAIRS: Final = 8
@@ -26,31 +26,22 @@ _BITS: Final = 16
 _FRAMES: Final = 6
 
 
-class ArnoUltimateButton(IntEnum):
-    """A button of the remote."""
-
-    LIGHT = 0x55
-    POWER = 0xAA
-    INCREASE = 0x0F
-    DECREASE = 0xF0
-    DIRECTION = 0x33
-    SLEEP = 0x66
-    TIMER = 0xCC
-
-
 class ArnoUltimateCommand(RadioFrequencyCommand):
     """One press of a button of the remote."""
 
-    def __init__(self, *, remote_id: int, button: ArnoUltimateButton) -> None:
+    def __init__(
+        self, *, model: FanModel, remote_id: int, button: ArnoUltimateButton
+    ) -> None:
         """Initialize the command."""
         super().__init__(frequency=FREQUENCY, modulation=MODULATION)
+        self.model = model
         self.remote_id = remote_id
         self.button = button
 
     @override
     def get_raw_timings(self) -> list[int]:
         """Return all the frames of the press, so no transmitter adds a gap."""
-        word = self.remote_id << 8 | self.button
+        word = self.remote_id << 8 | self.model.buttons[self.button]
         frame = [*_PREAMBLE * _PREAMBLE_PAIRS]
         for shift in reversed(range(_BITS)):
             frame += _ONE if word >> shift & 1 else _ZERO
@@ -58,27 +49,29 @@ class ArnoUltimateCommand(RadioFrequencyCommand):
         return [_SYNC, *frame * _FRAMES]
 
 
-def decode_button(timings: list[int], remote_id: int) -> ArnoUltimateButton | None:
+def decode_button(
+    timings: list[int], model: FanModel, remote_id: int
+) -> ArnoUltimateButton | None:
     """Return the button a received signal is a press of, for one remote."""
-    buttons = Counter(
-        ArnoUltimateButton(word & 0xFF)
-        for word in _decode_words(timings)
-        if word >> 8 == remote_id and word & 0xFF in ArnoUltimateButton
+    buttons = {code: button for button, code in model.buttons.items()}
+    found = Counter(
+        buttons[word & 0xFF]
+        for word in decode_words(timings)
+        if word >> 8 == remote_id and word & 0xFF in buttons
     )
-    return buttons.most_common(1)[0][0] if buttons else None
+    return found.most_common(1)[0][0] if found else None
 
 
-def decode_remote_id(timings: list[int]) -> int | None:
+def decode_remote_id(timings: list[int], model: FanModel) -> int | None:
     """Return the ID of the remote a received signal is from."""
+    codes = set(model.buttons.values())
     remote_ids = Counter(
-        word >> 8
-        for word in _decode_words(timings)
-        if word & 0xFF in ArnoUltimateButton
+        word >> 8 for word in decode_words(timings) if word & 0xFF in codes
     )
     return remote_ids.most_common(1)[0][0] if remote_ids else None
 
 
-def _decode_words(timings: list[int]) -> list[int]:
+def decode_words(timings: list[int]) -> list[int]:
     """Return the 16 bits of every whole frame in a received signal.
 
     A receiver may start or stop listening in the middle of a frame, and may

@@ -7,7 +7,7 @@
       "reconfigure_successful": "Reconfiguration was successful"
     },
     "error": {
-      "invalid_remote_id": "Enter the ID as two hexadecimal digits, such as EF."
+      "invalid_remote_id": "Enter the code as two hexadecimal digits, such as EF."
     },
     "progress": {
       "learn": "Waiting for a press of the remote..."
@@ -15,36 +15,61 @@
     "step": {
       "learn": {
         "description": "Make sure the receiver is listening (with BroadSniff, turn on its RF capture switch), then press any button on the remote near it.",
-        "title": "Learn the remote ID"
+        "title": "Press a button"
       },
       "learn_failed": {
         "description": "No signal from the remote arrived. Check that the receiver is listening, then try again.",
         "menu_options": {
           "learn": "Try again",
+          "levers": "Match the remote's levers instead",
           "retry": "Go back"
         },
         "title": "No signal from the remote"
+      },
+      "levers": {
+        "data": {
+          "levers": "Levers that are up"
+        },
+        "description": "The remote has 4 small levers in a box, which set its code. Open it and check each lever that is up. If none is up, submit the form as it is.",
+        "title": "Match the remote's levers"
+      },
+      "manual": {
+        "data": {
+          "remote_id": "Code"
+        },
+        "data_description": {
+          "remote_id": "The first byte the remote sends, in hexadecimal. An Arno Ultimate remote with all levers down sends EF."
+        },
+        "description": "For troubleshooting, or for a fan this integration wasn't tested with.",
+        "title": "Type the code"
       },
       "reconfigure": {
         "data": {
           "power_switch": "Power switch",
           "receiver": "Radio frequency receiver",
-          "remote_id": "Remote ID",
           "transmitter": "Radio frequency transmitter"
         },
         "data_description": {
           "power_switch": "A switch that cuts all power to the fan.",
           "receiver": "A receiver that hears the fan's remote, so presses on it update Home Assistant.",
-          "remote_id": "The first byte the remote sends, in hexadecimal. The Ultimate Eco Energy remote uses 0xEF.",
           "transmitter": "The transmitter that sends the commands to the fan."
         },
-        "description": "After you submit, Home Assistant toggles the fan's light twice to check that it works."
+        "description": "Next, you set the code of the fan's remote. Home Assistant then toggles the fan's light twice to check that it works. If the power switch is off, it turns it on for this and off again after."
+      },
+      "remote": {
+        "description": "The fan only obeys the code of its own remote.",
+        "menu_options": {
+          "keep": "Keep the current code",
+          "learn": "Press a button on the remote",
+          "levers": "Match the remote's levers",
+          "manual": "Type the code (troubleshooting)"
+        },
+        "title": "Set the remote's code"
       },
       "test": {
-        "description": "Home Assistant toggled the fan's light twice, using remote ID {remote_id}. Did the light react? If not, retry, or learn the ID from your remote with a receiver.",
+        "description": "Home Assistant toggled the fan's light twice, using the code {remote_id}. Did the light react? If not, retry and set the code another way.",
         "menu_options": {
           "finish": "Finish",
-          "learn": "Learn the ID from the remote",
           "retry": "Retry"
         },
         "title": "Check the light"
@@ -60,16 +85,14 @@
         "data": {
           "power_switch": "Power switch",
           "receiver": "Radio frequency receiver",
-          "remote_id": "Remote ID",
           "transmitter": "Radio frequency transmitter"
         },
         "data_description": {
           "power_switch": "A switch that cuts all power to the fan.",
           "receiver": "A receiver that hears the fan's remote, so presses on it update Home Assistant.",
-          "remote_id": "The first byte the remote sends, in hexadecimal. The Ultimate Eco Energy remote uses 0xEF.",
           "transmitter": "The transmitter that sends the commands to the fan."
         },
-        "description": "After you submit, Home Assistant toggles the fan's light twice to check that it works. If the power switch is off, it turns it on for this and off again after."
+        "description": "Next, you set the code of the fan's remote. Home Assistant then toggles the fan's light twice to check that it works. If the power switch is off, it turns it on for this and off again after."
       }
     }
   },
@@ -124,6 +147,16 @@
   "exceptions": {
     "power_switch_not_on": {
       "message": "The power switch {entity_id} did not turn on."
+    }
+  },
+  "selector": {
+    "levers": {
+      "options": {
+        "1": "Lever 1",
+        "2": "Lever 2",
+        "3": "Lever 3",
+        "4": "Lever 4"
+      }
     }
   }
 }

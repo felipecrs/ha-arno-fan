@@ -20,9 +20,10 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import ArnoUltimateConfigEntry
-from .command import ArnoUltimateButton, decode_button
+from .command import decode_button
 from .const import CONF_RECEIVER, DOMAIN
 from .entity import device_info
+from .models import ArnoUltimateButton
 
 PARALLEL_UPDATES = 0
 
@@ -48,7 +49,7 @@ class ArnoUltimateRemote(RadioFrequencyReceiverConsumerEntity, EventEntity):
     """The physical remote of the fan."""
 
     _attr_device_class = EventDeviceClass.BUTTON
-    _attr_event_types = [button.name.lower() for button in ArnoUltimateButton]
+    _attr_event_types = [button.value for button in ArnoUltimateButton]
     _attr_has_entity_name = True
     _attr_translation_key = "remote"
 
@@ -62,8 +63,10 @@ class ArnoUltimateRemote(RadioFrequencyReceiverConsumerEntity, EventEntity):
     @callback
     @override
     def _handle_signal(self, signal: RadioFrequencyReceivedSignal) -> None:
-        button = decode_button(signal.timings, self._controller.remote_id)
+        button = decode_button(
+            signal.timings, self._controller.model, self._controller.remote_id
+        )
         if button is None or not self._controller.async_handle_press(button):
             return
-        self._trigger_event(button.name.lower())
+        self._trigger_event(button.value)
         self.async_write_ha_state()

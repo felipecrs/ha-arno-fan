@@ -7,7 +7,7 @@
       "reconfigure_successful": "A reconfiguração foi concluída"
     },
     "error": {
-      "invalid_remote_id": "Digite o ID com dois dígitos hexadecimais, como EF."
+      "invalid_remote_id": "Digite o código com dois dígitos hexadecimais, como EF."
     },
     "progress": {
       "learn": "Aguardando um toque no controle remoto..."
@@ -15,36 +15,61 @@
     "step": {
       "learn": {
         "description": "Verifique se o receptor está escutando (no BroadSniff, ligue o interruptor de captura RF) e aperte qualquer botão do controle perto dele.",
-        "title": "Aprender o ID do controle"
+        "title": "Aperte um botão"
       },
       "learn_failed": {
         "description": "Nenhum sinal do controle chegou. Verifique se o receptor está escutando e tente de novo.",
         "menu_options": {
           "learn": "Tentar de novo",
+          "levers": "Marcar as chaves do controle",
           "retry": "Voltar"
         },
         "title": "Sem sinal do controle"
+      },
+      "levers": {
+        "data": {
+          "levers": "Chaves para cima"
+        },
+        "description": "O controle tem 4 chavinhas em uma caixinha, que definem o código dele. Abra e marque cada chave que está para cima. Se nenhuma estiver para cima, envie o formulário como está.",
+        "title": "Chaves do controle"
+      },
+      "manual": {
+        "data": {
+          "remote_id": "Código"
+        },
+        "data_description": {
+          "remote_id": "O primeiro byte que o controle envia, em hexadecimal. Um controle do Arno Ultimate com todas as chaves para baixo envia EF."
+        },
+        "description": "Para diagnóstico, ou para um ventilador com o qual a integração não foi testada.",
+        "title": "Digitar o código"
       },
       "reconfigure": {
         "data": {
           "power_switch": "Interruptor de energia",
           "receiver": "Receptor de radiofrequência",
-          "remote_id": "ID do controle",
           "transmitter": "Transmissor de radiofrequência"
         },
         "data_description": {
           "power_switch": "Um interruptor que corta toda a energia do ventilador.",
           "receiver": "Um receptor que escuta o controle do ventilador, para que o Home Assistant acompanhe os toques.",
-          "remote_id": "O primeiro byte que o controle envia, em hexadecimal. O controle do Ultimate Eco Energy usa 0xEF.",
           "transmitter": "O transmissor que envia os comandos ao ventilador."
         },
-        "description": "Ao enviar, o Home Assistant alterna a luz do ventilador duas vezes para verificar se funciona."
+        "description": "A seguir, você define o código do controle do ventilador. Depois, o Home Assistant alterna a luz do ventilador duas vezes para verificar se funciona. Se o interruptor de energia estiver desligado, ele é ligado para o teste e desligado em seguida."
+      },
+      "remote": {
+        "description": "O ventilador só obedece ao código do próprio controle.",
+        "menu_options": {
+          "keep": "Manter o código atual",
+          "learn": "Apertar um botão do controle",
+          "levers": "Marcar as chaves do controle",
+          "manual": "Digitar o código (diagnóstico)"
+        },
+        "title": "Código do controle"
       },
       "test": {
-        "description": "O Home Assistant alternou a luz do ventilador duas vezes usando o ID de controle {remote_id}. A luz reagiu? Se não, tente de novo ou aprenda o ID do seu controle com um receptor.",
+        "description": "O Home Assistant alternou a luz do ventilador duas vezes usando o código {remote_id}. A luz reagiu? Se não, tente de novo e defina o código de outra forma.",
         "menu_options": {
           "finish": "Concluir",
-          "learn": "Aprender o ID do controle",
           "retry": "Tentar de novo"
         },
         "title": "Verifique a luz"
@@ -60,16 +85,14 @@
         "data": {
           "power_switch": "Interruptor de energia",
           "receiver": "Receptor de radiofrequência",
-          "remote_id": "ID do controle",
           "transmitter": "Transmissor de radiofrequência"
         },
         "data_description": {
           "power_switch": "Um interruptor que corta toda a energia do ventilador.",
           "receiver": "Um receptor que escuta o controle do ventilador, para que o Home Assistant acompanhe os toques.",
-          "remote_id": "O primeiro byte que o controle envia, em hexadecimal. O controle do Ultimate Eco Energy usa 0xEF.",
           "transmitter": "O transmissor que envia os comandos ao ventilador."
         },
-        "description": "Ao enviar, o Home Assistant alterna a luz do ventilador duas vezes para verificar se funciona. Se o interruptor de energia estiver desligado, ele é ligado para o teste e desligado em seguida."
+        "description": "A seguir, você define o código do controle do ventilador. Depois, o Home Assistant alterna a luz do ventilador duas vezes para verificar se funciona. Se o interruptor de energia estiver desligado, ele é ligado para o teste e desligado em seguida."
       }
     }
   },
@@ -124,6 +147,16 @@
   "exceptions": {
     "power_switch_not_on": {
       "message": "O interruptor de energia {entity_id} não ligou."
+    }
+  },
+  "selector": {
+    "levers": {
+      "options": {
+        "1": "Chave 1",
+        "2": "Chave 2",
+        "3": "Chave 3",
+        "4": "Chave 4"
+      }
     }
   }
 }

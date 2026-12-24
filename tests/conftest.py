@@ -15,10 +15,7 @@ from pytest_homeassistant.components.radio_frequency.common import (
     mock_rf_receiver_entity_fixture_helper,
 )
 
-from custom_components.arno_ultimate.command import (
-    ArnoUltimateButton,
-    ArnoUltimateCommand,
-)
+from custom_components.arno_ultimate.command import ArnoUltimateCommand
 from custom_components.arno_ultimate.const import (
     CONF_POWER_SWITCH,
     CONF_RECEIVER,
@@ -26,6 +23,7 @@ from custom_components.arno_ultimate.const import (
     CONF_TRANSMITTER,
     DOMAIN,
 )
+from custom_components.arno_ultimate.models import ULTIMATE_VX10, ArnoUltimateButton
 from homeassistant.components.radio_frequency import RadioFrequencyReceivedSignal
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
@@ -202,5 +200,7 @@ def with_receiver(
 
 def signal(button: ArnoUltimateButton, remote_id: int = 0xEF) -> Any:
     """Return what a receiver hears when a button is pressed."""
-    command = ArnoUltimateCommand(remote_id=remote_id, button=button)
+    command = ArnoUltimateCommand(
+        model=ULTIMATE_VX10, remote_id=remote_id, button=button
+    )
     return RadioFrequencyReceivedSignal(timings=command.get_raw_timings())

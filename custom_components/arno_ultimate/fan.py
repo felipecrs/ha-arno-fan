@@ -10,7 +10,7 @@ from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraDa
 from homeassistant.util.percentage import ranged_value_to_percentage
 
 from . import ArnoUltimateConfigEntry
-from .const import PRESET_SLEEP, SPEED_COUNT
+from .const import PRESET_SLEEP
 from .entity import ArnoUltimateEntity
 
 PARALLEL_UPDATES = 0
@@ -25,21 +25,11 @@ async def async_setup_entry(
     async_add_entities([ArnoUltimateFan(config_entry)])
 
 
-def _level(percentage: int) -> int:
-    """Return the speed level a percentage asks for, rounding up.
-
-    The frontend's slider sends steps rounded to whole percentages, such as 17
-    and 67, which are less than half a percent above their level.
-    """
-    return max(1, math.ceil((percentage - 0.5) * SPEED_COUNT / 100))
-
-
 class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
     """The motor of the fan."""
 
     _attr_name = None
     _attr_preset_modes = [PRESET_SLEEP]
-    _attr_speed_count = SPEED_COUNT
     _attr_translation_key = "fan"
     _attr_supported_features = (
         FanEntityFeature.SET_SPEED
@@ -53,6 +43,17 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
         """Initialize the fan."""
         super().__init__(entry)
         self._attr_unique_id = entry.entry_id
+        self._attr_speed_count = self._controller.model.speed_count
+        # The levels the speed goes through
+        self._levels = (1, self._controller.model.speed_count)
+
+    def _level(self, percentage: int) -> int:
+        """Return the speed level a percentage asks for, rounding up.
+
+        The frontend's slider sends steps rounded to whole percentages, such as
+        17 and 67, which are less than half a percent above their level.
+        """
+        return max(1, math.ceil((percentage - 0.5) * self._levels[1] / 100))
 
     @property
     @override
@@ -69,7 +70,7 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
         """
         if self._controller.sleep:
             return None
-        return ranged_value_to_percentage((1, SPEED_COUNT), self._controller.level)
+        return ranged_value_to_percentage(self._levels, self._controller.level)
 
     @property
     @override
@@ -129,7 +130,7 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
         await self._controller.async_turn_fan_on(
             self._send_command,
             self._context,
-            None if percentage is None else _level(percentage),
+            None if percentage is None else self._level(percentage),
         )
 
     @override
@@ -167,9 +168,9 @@ class ArnoUltimateFan(ArnoUltimateEntity, FanEntity):
         def new_level(level: int) -> int:
             if percentage_step is None:
                 return level + sign
-            percentage = ranged_value_to_percentage((1, SPEED_COUNT), level)
+            percentage = ranged_value_to_percentage(self._levels, level)
             percentage += sign * percentage_step
-            return _level(min(percentage, 100)) if percentage > 0 else 0
+            return self._level(min(percentage, 100)) if percentage > 0 else 0
 
         await self._controller.async_adjust_fan_speed(
             self._send_command, self._context, new_level

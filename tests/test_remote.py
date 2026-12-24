@@ -9,10 +9,8 @@ from pytest_homeassistant.components.radio_frequency.common import (
     MockRadioFrequencyReceiverEntity,
 )
 
-from custom_components.arno_ultimate.command import (
-    ArnoUltimateButton as Button,
-    ArnoUltimateCommand,
-)
+from custom_components.arno_ultimate.command import ArnoUltimateCommand
+from custom_components.arno_ultimate.models import ArnoUltimateButton as Button
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 

@@ -1,0 +1,87 @@
+"""What can differ from one model of fan to another.
+
+Only models that somebody tried on a fan are here. The shape of the radio
+frames is in command.py, shared by all of them.
+"""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Final
+
+
+class ArnoUltimateButton(StrEnum):
+    """A button of the remote."""
+
+    LIGHT = "light"
+    POWER = "power"
+    INCREASE = "increase"
+    DECREASE = "decrease"
+    DIRECTION = "direction"
+    SLEEP = "sleep"
+    TIMER = "timer"
+
+
+@dataclass(frozen=True, kw_only=True)
+class FanModel:
+    """A model of fan and its remote."""
+
+    # The second byte that a press of each button sends
+    buttons: Mapping[ArnoUltimateButton, int]
+    # The first byte is these 4 bits, then one bit for each lever of the remote
+    remote_id_prefix: int
+    speed_count: int
+    # What the presses of the timer button go through, in hours. Zero is off
+    timer_hours: tuple[int, ...]
+
+    # Seconds the fan needs before it takes the next press
+    power_on_delay: float
+    command_delay: float
+    turn_on_delay: float
+    # A fan that is turned off coasts for coast_time. It takes being turned on
+    # again for stop_grace, then not until it has stopped
+    stop_grace: float
+    coast_time: float
+    # A fan turned on while it coasts takes only power until it runs again
+    restart_delay: float
+    # Nothing is sent while the direction inverts
+    direction_block: float
+
+    def remote_id(self, levers_up: Iterable[int] = ()) -> int:
+        """Return the ID of a remote from the numbers of its levers that are up."""
+        # Lever 1 is the highest bit, and a lever that is up sends a 0
+        cleared = sum(8 >> (lever - 1) for lever in set(levers_up))
+        return self.remote_id_prefix << 4 | (0x0F & ~cleared)
+
+    def levers_up(self, remote_id: int) -> list[int]:
+        """Return the levers that are up on the remote with an ID.
+
+        Empty for an ID that no setting of the levers sends.
+        """
+        if remote_id >> 4 != self.remote_id_prefix:
+            return []
+        return [lever for lever in range(1, 5) if not remote_id & 8 >> (lever - 1)]
+
+
+ULTIMATE_VX10: Final = FanModel(
+    buttons={
+        ArnoUltimateButton.LIGHT: 0x55,
+        ArnoUltimateButton.POWER: 0xAA,
+        ArnoUltimateButton.INCREASE: 0x0F,
+        ArnoUltimateButton.DECREASE: 0xF0,
+        ArnoUltimateButton.DIRECTION: 0x33,
+        ArnoUltimateButton.SLEEP: 0x66,
+        ArnoUltimateButton.TIMER: 0xCC,
+    },
+    remote_id_prefix=0xE,
+    speed_count=6,
+    timer_hours=(0, 2, 4, 6, 8),
+    power_on_delay=1,
+    command_delay=1,
+    turn_on_delay=3,
+    stop_grace=8,
+    coast_time=25,
+    # An estimate, not a measured time
+    restart_delay=10,
+    direction_block=25,
+)

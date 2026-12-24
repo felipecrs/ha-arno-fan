@@ -29,17 +29,18 @@ from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, selector
 
-from .command import ArnoUltimateButton, ArnoUltimateCommand, decode_remote_id
+from .command import ArnoUltimateCommand, decode_remote_id
 from .const import (
+    CONF_LEVERS,
     CONF_POWER_SWITCH,
     CONF_RECEIVER,
     CONF_REMOTE_ID,
     CONF_TRANSMITTER,
-    DEFAULT_REMOTE_ID,
     DOMAIN,
     FREQUENCY,
     MODULATION,
 )
+from .models import ULTIMATE_VX10, ArnoUltimateButton
 
 # Seconds between the two presses of the test
 TEST_GAP = 1.5
@@ -62,8 +63,11 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Initialize the flow."""
+        self._model = ULTIMATE_VX10
         self._data: dict[str, Any] = {}
         self._transmitter_id = ""
+        # What the forms of the remote start from: all levers down
+        self._remote_id = self._model.remote_id()
         self._learn_task: asyncio.Task[int | None] | None = None
 
     @override
@@ -79,6 +83,7 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
         """Change the entities of a fan."""
         if not self._data:
             self._data = dict(self._get_reconfigure_entry().data)
+            self._remote_id = self._data[CONF_REMOTE_ID]
         return await self._async_step_picker("reconfigure", user_input)
 
     async def _async_step_picker(
@@ -104,22 +109,14 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
         if (current := self._data.get(CONF_RECEIVER)) and current not in receivers:
             receivers = [*receivers, current]
 
-        errors: dict[str, str] = {}
         if user_input is not None:
-            try:
-                remote_id = _parse_remote_id(user_input[CONF_REMOTE_ID])
-            except ValueError:
-                errors[CONF_REMOTE_ID] = "invalid_remote_id"
-            else:
-                self._data = {**user_input, CONF_REMOTE_ID: remote_id}
-                entity_entry = er.async_get(self.hass).async_get(
-                    user_input[CONF_TRANSMITTER]
-                )
-                assert entity_entry is not None
-                self._data[CONF_TRANSMITTER] = entity_entry.entity_id
-                self._transmitter_id = entity_entry.id
-                await self._async_set_fan_unique_id()
-                return await self.async_step_test()
+            entity_entry = er.async_get(self.hass).async_get(
+                user_input[CONF_TRANSMITTER]
+            )
+            assert entity_entry is not None
+            self._data = {**user_input, CONF_TRANSMITTER: entity_entry.entity_id}
+            self._transmitter_id = entity_entry.id
+            return await self.async_step_remote()
 
         schema: dict[probatio.Marker, Any] = {
             probatio.Required(CONF_TRANSMITTER): selector.EntitySelector(
@@ -133,33 +130,97 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
         schema[probatio.Optional(CONF_POWER_SWITCH)] = selector.EntitySelector(
             selector.EntitySelectorConfig(domain=SWITCH_DOMAIN)
         )
-        schema[probatio.Required(CONF_REMOTE_ID)] = selector.TextSelector()
-
-        # What was submitted, so that a cleared field stays cleared
-        suggested = dict(self._data if user_input is None else user_input)
-        remote_id = suggested.get(CONF_REMOTE_ID, DEFAULT_REMOTE_ID)
-        if isinstance(remote_id, int):
-            suggested[CONF_REMOTE_ID] = f"0x{remote_id:02X}"
         return self.async_show_form(
             step_id=step_id,
             data_schema=self.add_suggested_values_to_schema(
-                probatio.Schema(schema), suggested
+                probatio.Schema(schema), self._data
+            ),
+        )
+
+    async def async_step_remote(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Offer the ways to set the ID of the remote, the easiest first."""
+        menu_options = ["levers", "manual"]
+        if CONF_RECEIVER in self._data:
+            menu_options.insert(0, "learn")
+        if self.source == SOURCE_RECONFIGURE:
+            menu_options.insert(0, "keep")
+        return self.async_show_menu(step_id="remote", menu_options=menu_options)
+
+    async def async_step_keep(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Leave the ID of the remote as it is."""
+        return await self._async_use_remote_id(
+            self._get_reconfigure_entry().data[CONF_REMOTE_ID]
+        )
+
+    async def async_step_levers(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Take the ID from how the levers of the remote are set."""
+        if user_input is not None:
+            return await self._async_use_remote_id(
+                self._model.remote_id(int(lever) for lever in user_input[CONF_LEVERS])
+            )
+        levers = selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=["1", "2", "3", "4"],
+                multiple=True,
+                mode=selector.SelectSelectorMode.LIST,
+                translation_key=CONF_LEVERS,
+            )
+        )
+        return self.async_show_form(
+            step_id="levers",
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema({probatio.Optional(CONF_LEVERS, default=[]): levers}),
+                {
+                    CONF_LEVERS: [
+                        str(lever) for lever in self._model.levers_up(self._remote_id)
+                    ]
+                },
+            ),
+        )
+
+    async def async_step_manual(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Take the ID as typed, for a remote the other ways don't cover."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                remote_id = _parse_remote_id(user_input[CONF_REMOTE_ID])
+            except ValueError:
+                errors[CONF_REMOTE_ID] = "invalid_remote_id"
+            else:
+                return await self._async_use_remote_id(remote_id)
+        return self.async_show_form(
+            step_id="manual",
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema(
+                    {probatio.Required(CONF_REMOTE_ID): selector.TextSelector()}
+                ),
+                user_input or {CONF_REMOTE_ID: f"0x{self._remote_id:02X}"},
             ),
             errors=errors,
         )
 
-    async def _async_set_fan_unique_id(self) -> None:
-        """Set the unique ID of the fan, and abort if another entry has it."""
-        unique_id = f"{self._transmitter_id}_{self._data[CONF_REMOTE_ID]:02x}"
+    async def _async_use_remote_id(self, remote_id: int) -> ConfigFlowResult:
+        """Abort if another entry is this fan, else test the ID on it."""
+        self._remote_id = self._data[CONF_REMOTE_ID] = remote_id
+        unique_id = f"{self._transmitter_id}_{remote_id:02x}"
         await self.async_set_unique_id(unique_id)
         if self.source != SOURCE_RECONFIGURE:
             self._abort_if_unique_id_configured()
-            return
-        existing = self.hass.config_entries.async_entry_for_domain_unique_id(
-            DOMAIN, unique_id
-        )
-        if existing and existing.entry_id != self._get_reconfigure_entry().entry_id:
-            raise AbortFlow("already_configured")
+        else:
+            existing = self.hass.config_entries.async_entry_for_domain_unique_id(
+                DOMAIN, unique_id
+            )
+            if existing and existing.entry_id != self._get_reconfigure_entry().entry_id:
+                raise AbortFlow("already_configured")
+        return await self.async_step_test()
 
     async def async_step_test(
         self, user_input: dict[str, Any] | None = None
@@ -169,12 +230,9 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
             await self._async_toggle_light_twice()
         except HomeAssistantError:
             return await self.async_step_test_failed()
-        menu_options = ["finish", "retry"]
-        if CONF_RECEIVER in self._data:
-            menu_options.insert(1, "learn")
         return self.async_show_menu(
             step_id="test",
-            menu_options=menu_options,
+            menu_options=["finish", "retry"],
             description_placeholders={
                 "remote_id": f"0x{self._data[CONF_REMOTE_ID]:02X}"
             },
@@ -196,7 +254,9 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
             await self._async_call_switch(SERVICE_TURN_ON)
             await asyncio.sleep(TEST_POWER_ON_DELAY)
         command = ArnoUltimateCommand(
-            remote_id=self._data[CONF_REMOTE_ID], button=ArnoUltimateButton.LIGHT
+            model=self._model,
+            remote_id=self._data[CONF_REMOTE_ID],
+            button=ArnoUltimateButton.LIGHT,
         )
         try:
             await async_send_command(self.hass, self._data[CONF_TRANSMITTER], command)
@@ -233,7 +293,7 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
         self._learn_task = None
         if remote_id is None:
             return self.async_show_progress_done(next_step_id="learn_failed")
-        self._data[CONF_REMOTE_ID] = remote_id
+        self._remote_id = remote_id
         return self.async_show_progress_done(next_step_id="learned")
 
     async def _async_learn_remote_id(self) -> int | None:
@@ -241,7 +301,7 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
 
         @callback
         def handle_signal(signal: RadioFrequencyReceivedSignal) -> None:
-            learned = decode_remote_id(signal.timings)
+            learned = decode_remote_id(signal.timings, self._model)
             if learned is not None and not remote_id.done():
                 remote_id.set_result(learned)
 
@@ -262,16 +322,15 @@ class ArnoUltimateConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_learned(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Test the fan with the learned remote ID."""
-        await self._async_set_fan_unique_id()
-        return await self.async_step_test()
+        """Test the fan with the learned ID."""
+        return await self._async_use_remote_id(self._remote_id)
 
     async def async_step_learn_failed(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Offer to wait for the remote again."""
+        """Offer to wait for the remote again, or to do without it."""
         return self.async_show_menu(
-            step_id="learn_failed", menu_options=["learn", "retry"]
+            step_id="learn_failed", menu_options=["learn", "levers", "retry"]
         )
 
     async def async_step_retry(
