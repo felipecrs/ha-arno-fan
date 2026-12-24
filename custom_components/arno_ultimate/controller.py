@@ -1,8 +1,9 @@
 """The state of one fan, and the presses that change it.
 
 The remote only has toggles and steps, apart from the sleep button, and the fan
-reports nothing back. The integration keeps what the fan should be doing and sends the presses that take
-it there, one at a time and no faster than the fan accepts them.
+reports nothing back. The integration keeps what the fan should be doing and
+sends the presses that take it there, one at a time and no faster than the fan
+accepts them.
 """
 
 import asyncio
@@ -357,7 +358,7 @@ class ArnoUltimateController:
     ) -> bool:
         """Send a press once the fan takes it. Return whether it counts.
 
-        Every button toggles or steps, and the remote can change the state during
+        Most buttons toggle or step, and the remote can change the state during
         the wait, so whether the press is still needed is checked after it.
         """
         if not needed():
@@ -524,7 +525,9 @@ class ArnoUltimateController:
         if await self._async_press(
             button, send, lambda: self.fan_on and (level - self.level) * step > 0
         ):
-            self.level += step
+            # A sleep press heard during the send leaves nothing lower to step to
+            if step > 0 or self.level > 1:
+                self.level += step
             self._async_notify()
 
     async def _async_start_sleep(self, send: SendCommand) -> None:

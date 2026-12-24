@@ -368,6 +368,77 @@ async def test_sleep_and_timer_presses(
     assert transmitter.buttons == []
 
 
+async def test_speed_down_at_the_first_speed(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    remote: Remote,
+) -> None:
+    """Test that speed down doesn't go from the first speed to the sleep mode."""
+    await setup_integration()
+    await remote.press(Button.POWER)
+    for _ in range(7):
+        await remote.press(Button.DECREASE)
+
+    attributes = state(hass, FAN).attributes
+    assert (attributes["preset_mode"], attributes["percentage"]) == (None, 16)
+
+
+@pytest.mark.parametrize(
+    ("service", "data", "sending", "heard", "presses", "percentage"),
+    [
+        pytest.param(
+            "set_percentage",
+            {"percentage": 83},
+            Button.DECREASE,
+            Button.SLEEP,
+            # Five speeds up from the sleep mode reach the one asked for
+            [Button.POWER, Button.DECREASE] + [Button.INCREASE] * 5,
+            83,
+            id="sleep_during_speed_down",
+        ),
+        pytest.param(
+            "set_preset_mode",
+            {"preset_mode": "sleep"},
+            Button.SLEEP,
+            Button.DIRECTION,
+            [Button.POWER, Button.SLEEP],
+            100,
+            id="reversed_during_sleep",
+        ),
+    ],
+)
+async def test_heard_while_sending(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    rf_entity: MockRadioFrequencyEntity,
+    rf_receiver: MockRadioFrequencyReceiverEntity,
+    service: str,
+    data: dict[str, Any],
+    sending: Button,
+    heard: Button,
+    presses: list[Button],
+    percentage: int,
+) -> None:
+    """Test a press of the remote heard while another button is being sent."""
+    await setup_integration()
+    await set_fan(hass, "turn_on")
+    send = rf_entity.async_send_command
+    pending = [heard]
+
+    async def send_and_hear(command: ArnoUltimateCommand) -> None:
+        if command.button is sending and pending:
+            rf_receiver._handle_received_signal(signal(pending.pop()))
+        await send(command)
+
+    rf_entity.async_send_command = send_and_hear  # type: ignore[method-assign]
+    await set_fan(hass, service, **data)
+
+    assert transmitter.buttons == presses
+    attributes = state(hass, FAN).attributes
+    assert (attributes["preset_mode"], attributes["percentage"]) == (None, percentage)
+
+
 @pytest.mark.parametrize(
     ("button", "preset", "percentage"),
     [

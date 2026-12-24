@@ -223,6 +223,7 @@ async def test_timer_runs_out(
     """Test that the fan is taken as off when the time is over."""
     await setup_integration()
     await call(hass, LIGHT, "turn_on")
+    await call(hass, FAN, "set_preset_mode", preset_mode="sleep")
     await select(hass, "2h")
     transmitter.clear()
 
@@ -232,6 +233,7 @@ async def test_timer_runs_out(
     await pass_time(hass, freezer, timedelta(minutes=1))
     assert_states(hass, STATE_OFF, STATE_ON)
     assert timer(hass) == "off"
+    assert attributes(hass)["preset_mode"] == "sleep"
     assert transmitter.buttons == []
 
 
