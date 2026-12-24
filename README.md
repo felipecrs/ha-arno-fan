@@ -39,9 +39,6 @@ Install the integration from the Marketplace. Once it's installed, Home Assistan
 
 ## Configuration
 
-> [!IMPORTANT]
-> Arno Ultimate 2.x doesn't upgrade to Arno Fan: to Home Assistant it's another integration. Delete its entry, uninstall it in the Marketplace and install it again, then add Arno Fan and set it up.
-
 1. Go to **Settings** > **Devices & services**.
 2. In the bottom right corner, select **Add integration**.
 3. From the list, select **Arno Fan**.
