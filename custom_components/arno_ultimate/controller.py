@@ -7,6 +7,7 @@ it there, one at a time and no faster than the fan accepts them.
 
 import asyncio
 from collections.abc import Awaitable, Callable
+import math
 import time
 
 from rf_protocols import RadioFrequencyCommand
@@ -32,9 +33,14 @@ from .const import DOMAIN, SPEED_COUNT
 POWER_ON_DELAY = 1
 COMMAND_DELAY = 1
 TURN_ON_DELAY = 3
-# After the fan is turned off it still takes presses for a while, then none
+# A fan that is turned off coasts for COAST_TIME. It takes being turned on again
+# for STOP_GRACE, then not until it has stopped
 STOP_GRACE = 8
-STOP_BLOCK = 17
+COAST_TIME = 25
+# A fan turned on while it coasts takes only power until it runs again. This is
+# an estimate, not a measured time
+RESTART_DELAY = 10
+# Nothing is sent while the direction inverts
 DIRECTION_BLOCK = 25
 
 # How long to wait for the power switch to report it is on
@@ -75,10 +81,15 @@ class ArnoUltimateController:
         self.level = SPEED_COUNT
         self.direction = DIRECTION_FORWARD
 
+        # Held for every command that sends something
         self._lock = asyncio.Lock()
+        # Also held by fan commands, before the lock, while they wait for a
+        # coasting fan, so that the light doesn't wait with them
+        self._fan_lock = asyncio.Lock()
         self._ready_at = 0.0
-        self._blocked_from = 0.0
-        self._blocked_until = 0.0
+        self._inverting_until = 0.0
+        self._starting_until = 0.0
+        self._off_at = -math.inf
         self._sent_at: dict[ArnoUltimateButton, float] = {}
         self._heard_at: dict[ArnoUltimateButton, float] = {}
         # Restored state is stale once the power switch changed something
@@ -192,7 +203,8 @@ class ArnoUltimateController:
         self.level = SPEED_COUNT
         self.direction = DIRECTION_FORWARD
         self._restorable = False
-        self._blocked_from = self._blocked_until = 0.0
+        self._inverting_until = self._starting_until = 0.0
+        self._off_at = -math.inf
         self._powered_event.clear()
 
     async def _async_power_on(self, context: Context | None) -> bool:
@@ -223,16 +235,34 @@ class ArnoUltimateController:
 
     # Sending
 
-    async def _async_wait_ready(self) -> None:
-        while self._can_send:
-            now = _now()
-            until = self._ready_at
-            if self._blocked_from <= now < self._blocked_until:
-                until = max(until, self._blocked_until)
-            if now >= until:
-                return
-            # In short steps, so that a power cycle or an unload ends the wait
-            await _sleep(min(until - now, 1))
+    def _coast_hold(self) -> float:
+        """Return until when a coasting fan doesn't take being turned on."""
+        if not self.fan_on and STOP_GRACE <= _now() - self._off_at < COAST_TIME:
+            return self._off_at + COAST_TIME
+        return 0.0
+
+    def _ready_time(self, button: ArnoUltimateButton) -> float:
+        """Return when the fan takes a press of a button."""
+        until = max(self._ready_at, self._inverting_until)
+        if button is ArnoUltimateButton.POWER:
+            return max(until, self._coast_hold())
+        return max(until, self._starting_until)
+
+    async def _async_wait(self, until: Callable[[], float]) -> None:
+        # In short steps, so that a power cycle or an unload ends the wait
+        while self._can_send and (delay := until() - _now()) > 0:
+            await _sleep(min(delay, 1))
+
+    async def _async_wait_for_coast(self) -> bool:
+        """Wait until a coasting fan takes being turned on.
+
+        Return False if power was cut or the entry unloaded meanwhile: the
+        command must not turn the power switch back on.
+        """
+        if not self._coast_hold():
+            return True
+        await self._async_wait(self._coast_hold)
+        return self._can_send
 
     @property
     def _can_send(self) -> bool:
@@ -251,7 +281,7 @@ class ArnoUltimateController:
         """
         if not needed():
             return False
-        await self._async_wait_ready()
+        await self._async_wait(lambda: self._ready_time(button))
         if not self._can_send or not needed():
             return False
         power_cuts = self._power_cuts
@@ -265,14 +295,18 @@ class ArnoUltimateController:
         return power_cuts == self._power_cuts
 
     @callback
-    def _async_block(self, delay: float, duration: float) -> None:
+    def _async_set_fan_on(self, *, on: bool) -> None:
+        """Record that a press of the power button started or stopped the fan."""
         now = _now()
-        start = now + delay
-        end = start + duration
-        if now < self._blocked_until:
-            start = min(start, self._blocked_from)
-            end = max(end, self._blocked_until)
-        self._blocked_from, self._blocked_until = start, end
+        self.fan_on = on
+        if not on:
+            self._off_at = now
+            self._starting_until = 0.0
+            return
+        # Turned on while it coasts, the fan takes a while to run again
+        if now - self._off_at < COAST_TIME:
+            self._starting_until = now + RESTART_DELAY
+        self._off_at = -math.inf
 
     # What the entities ask for
 
@@ -294,8 +328,10 @@ class ArnoUltimateController:
         self, send: SendCommand, context: Context | None, level: int | None = None
     ) -> None:
         """Turn the fan on, at a speed level if one is given."""
-        async with self._lock:
-            await self._async_run_fan(send, context, level)
+        async with self._fan_lock:
+            if await self._async_wait_for_coast():
+                async with self._lock:
+                    await self._async_run_fan(send, context, level)
 
     async def async_adjust_fan_speed(
         self,
@@ -307,16 +343,19 @@ class ArnoUltimateController:
 
         A level below the first turns the fan off.
         """
-        async with self._lock:
-            level = new_level(self.level)
-            if level < 1:
-                await self._async_stop_fan(send)
-            else:
-                await self._async_run_fan(send, context, min(level, SPEED_COUNT))
+        async with self._fan_lock:
+            if new_level(self.level) >= 1 and not await self._async_wait_for_coast():
+                return
+            async with self._lock:
+                level = new_level(self.level)
+                if level < 1:
+                    await self._async_stop_fan(send)
+                else:
+                    await self._async_run_fan(send, context, min(level, SPEED_COUNT))
 
     async def async_turn_fan_off(self, send: SendCommand) -> None:
         """Turn the fan off."""
-        async with self._lock:
+        async with self._fan_lock, self._lock:
             await self._async_stop_fan(send)
 
     async def _async_run_fan(
@@ -329,25 +368,27 @@ class ArnoUltimateController:
 
     async def _async_stop_fan(self, send: SendCommand) -> None:
         if await self._async_press(ArnoUltimateButton.POWER, send, lambda: self.fan_on):
-            self.fan_on = False
-            self._async_block(STOP_GRACE, STOP_BLOCK)
+            self._async_set_fan_on(on=False)
             self._async_notify()
 
     async def async_set_direction(
         self, direction: str, send: SendCommand, context: Context | None
     ) -> None:
         """Set the direction, turning the fan on first."""
-        async with self._lock:
-            if await self._async_ensure_fan_on(
-                send, context
-            ) and await self._async_press(
-                ArnoUltimateButton.DIRECTION,
-                send,
-                lambda: self.fan_on and self.direction != direction,
-            ):
-                self.direction = direction
-                self._async_block(0, DIRECTION_BLOCK)
-                self._async_notify()
+        async with self._fan_lock:
+            if not await self._async_wait_for_coast():
+                return
+            async with self._lock:
+                if await self._async_ensure_fan_on(
+                    send, context
+                ) and await self._async_press(
+                    ArnoUltimateButton.DIRECTION,
+                    send,
+                    lambda: self.fan_on and self.direction != direction,
+                ):
+                    self.direction = direction
+                    self._inverting_until = _now() + DIRECTION_BLOCK
+                    self._async_notify()
 
     async def _async_step_speed(self, level: int, send: SendCommand) -> None:
         step = 1 if level > self.level else -1
@@ -376,7 +417,7 @@ class ArnoUltimateController:
         if await self._async_press(
             ArnoUltimateButton.POWER, send, lambda: not self.fan_on
         ):
-            self.fan_on = True
+            self._async_set_fan_on(on=True)
             self._async_notify()
         return self.fan_on
 
@@ -399,11 +440,9 @@ class ArnoUltimateController:
             case ArnoUltimateButton.LIGHT:
                 self.light_on = not self.light_on
             case ArnoUltimateButton.POWER:
-                self.fan_on = not self.fan_on
+                self._async_set_fan_on(on=not self.fan_on)
                 if self.fan_on:
                     self._ready_at = max(self._ready_at, now + TURN_ON_DELAY)
-                else:
-                    self._async_block(STOP_GRACE, STOP_BLOCK)
             case ArnoUltimateButton.INCREASE if self.fan_on:
                 self.level = min(SPEED_COUNT, self.level + 1)
             case ArnoUltimateButton.DECREASE if self.fan_on:
@@ -414,6 +453,6 @@ class ArnoUltimateController:
                     if self.direction == DIRECTION_FORWARD
                     else DIRECTION_FORWARD
                 )
-                self._async_block(0, DIRECTION_BLOCK)
+                self._inverting_until = now + DIRECTION_BLOCK
         self._async_notify()
         return True

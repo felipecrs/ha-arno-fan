@@ -129,14 +129,14 @@ async def test_own_presses_are_ignored(
     assert state(hass, LIGHT).state == STATE_OFF
 
 
-async def test_turning_off_with_the_remote_blocks_commands(
+async def test_waits_after_the_remote_turned_the_fan_off(
     hass: HomeAssistant,
     setup_integration: Callable[[], Any],
     transmitter: Transmitter,
     remote: Remote,
     clock: FakeClock,
 ) -> None:
-    """Test that the wait also applies after the remote turned the fan off."""
+    """Test that only turning the fan on waits, as after our own press."""
     await setup_integration()
     await remote.press(Button.POWER)
     await remote.press(Button.POWER)
@@ -146,8 +146,12 @@ async def test_turning_off_with_the_remote_blocks_commands(
     await hass.services.async_call(
         "light", "turn_on", {"entity_id": LIGHT}, blocking=True
     )
+    await hass.services.async_call("fan", "turn_on", {"entity_id": FAN}, blocking=True)
 
-    assert transmitter.presses[-1][0] == off_at + 25
+    assert transmitter.presses == [
+        (off_at + 9, Button.LIGHT),
+        (off_at + 25, Button.POWER),
+    ]
 
 
 async def test_a_press_during_a_wait_is_not_undone(
@@ -169,19 +173,38 @@ async def test_a_press_during_a_wait_is_not_undone(
 
     async def press_while_waiting(delay: float) -> None:
         if not pressed:
-            pressed.append(Button.LIGHT)
-            rf_receiver._handle_received_signal(signal(Button.LIGHT))
+            pressed.append(Button.POWER)
+            rf_receiver._handle_received_signal(signal(Button.POWER))
         await clock.sleep(delay)
 
     monkeypatch.setattr(
         "custom_components.arno_ultimate.controller._sleep", press_while_waiting
     )
+    await hass.services.async_call("fan", "turn_on", {"entity_id": FAN}, blocking=True)
+
+    assert state(hass, FAN).state == STATE_ON
+    assert transmitter.buttons == []
+
+
+async def test_remote_turns_on_a_slowing_fan(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    transmitter: Transmitter,
+    remote: Remote,
+    clock: FakeClock,
+) -> None:
+    """Test that the light also waits when the remote starts a coasting fan."""
+    await setup_integration()
+    await remote.press(Button.POWER)
+    await remote.press(Button.POWER)
+    await remote.press(Button.POWER)
+    restarted_at = clock.now
+
     await hass.services.async_call(
         "light", "turn_on", {"entity_id": LIGHT}, blocking=True
     )
 
-    assert state(hass, LIGHT).state == STATE_ON
-    assert transmitter.buttons == []
+    assert transmitter.presses == [(restarted_at + 10, Button.LIGHT)]
 
 
 async def test_other_remotes_are_ignored(
@@ -283,10 +306,10 @@ async def test_waits_after_the_remote_turned_the_fan_on(
 
 
 @pytest.mark.parametrize(
-    ("turn_off_after", "wait"),
+    "turn_off_after",
     [
-        pytest.param(False, 25, id="direction"),
-        pytest.param(True, 30, id="direction_then_off"),
+        pytest.param(False, id="direction"),
+        pytest.param(True, id="direction_then_off"),
     ],
 )
 async def test_direction_on_the_remote_blocks_commands(
@@ -296,9 +319,8 @@ async def test_direction_on_the_remote_blocks_commands(
     remote: Remote,
     clock: FakeClock,
     turn_off_after: bool,
-    wait: int,
 ) -> None:
-    """Test the wait after the remote changed direction, and overlapping waits."""
+    """Test that the light waits for the direction, even if the fan goes off."""
     await setup_integration()
     await remote.press(Button.POWER)
     await remote.press(Button.DIRECTION)
@@ -311,4 +333,4 @@ async def test_direction_on_the_remote_blocks_commands(
         "light", "turn_on", {"entity_id": LIGHT}, blocking=True
     )
 
-    assert transmitter.presses == [(changed_at + wait, Button.LIGHT)]
+    assert transmitter.presses == [(changed_at + 25, Button.LIGHT)]

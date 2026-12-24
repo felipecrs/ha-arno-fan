@@ -25,7 +25,8 @@ def device_info(entry: ArnoUltimateConfigEntry) -> DeviceInfo:
 class ArnoUltimateEntity(RadioFrequencyTransmitterConsumerEntity, RestoreEntity):
     """A part of the fan that the integration controls."""
 
-    _attr_assumed_state = True
+    # No assumed_state: the frontend would show separate on and off buttons, and
+    # a press is only sent when the state differs anyway
     _attr_has_entity_name = True
 
     def __init__(self, entry: ArnoUltimateConfigEntry) -> None:

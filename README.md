@@ -63,7 +63,7 @@ The fan reports nothing back, and its remote only toggles things and steps the s
 
 - **Speed**: Home Assistant gets there one press at a time, and the fan keeps it while off.
 - **Direction and speed while off**: setting one turns the fan on first.
-- **Waits**: presses are sent at least 1 second apart, and 3 seconds after turning the fan on. After you turn the fan off, presses are still sent for 8 seconds, then none until 25 seconds have passed. After a change of direction, none is sent for 25 seconds. Commands you give meanwhile are sent when the wait ends.
+- **Waits**: presses are sent at least 1 second apart, and 3 seconds after turning the fan on. The light never waits for a fan that is slowing down. After you turn the fan off, it can be turned on again for 8 seconds, then only once 25 seconds have passed. A fan turned on again while it slows down takes about 10 seconds to run, so the light, the speed, and the direction wait that long. After a change of direction, nothing is sent for 25 seconds. Commands you give meanwhile are sent when the wait ends.
 - **Power switch**: turning the switch off resets the fan to off, full speed, and forward. When power comes back, the light is on and the fan is off. Turning the fan on while unpowered turns the switch on and then the light off. Turning the light on while unpowered only turns the switch on. A switch that was on and stops reporting on or off for more than 3 seconds counts as turned off.
 - **Unavailable**: the fan and the light are unavailable while the transmitter or the power switch is.
 
