@@ -56,6 +56,8 @@ async def test_sleep(
     await call(hass, FAN, "turn_on")
 
     assert transmitter.buttons == [Button.POWER, Button.SLEEP, Button.SLEEP]
+    # A fan running forward has no direction to turn, so nothing is held up
+    assert transmitter.presses[2][0] - transmitter.presses[1][0] == 1
     assert_states(hass, STATE_ON, STATE_OFF)
     assert attributes(hass)["preset_mode"] == "sleep"
     # The fan sets its own speed
