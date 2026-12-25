@@ -32,11 +32,15 @@ class Remote:
         self._receiver = receiver
         self._clock = clock
 
+    def wait(self, seconds: float) -> None:
+        """Let time pass."""
+        self._clock.now += seconds
+
     async def press(
         self, button: Button, *, after: float = 5, remote_id: int = 0xEF
     ) -> None:
         """Press a button some seconds after whatever happened last."""
-        self._clock.now += after
+        self.wait(after)
         self._receiver._handle_received_signal(signal(button, remote_id))
         await self._receiver.hass.async_block_till_done(wait_background_tasks=True)
 
@@ -335,6 +339,11 @@ async def test_press_without_a_power_switch_to_reach(
 
     assert switch_calls == []
     assert transmitter.buttons == []
+    # Nor is either taken as done once the switch is back
+    hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
+    assert state(hass, LIGHT).state == STATE_ON
+    assert state(hass, FAN).state == STATE_OFF
 
 
 @pytest.mark.parametrize(
@@ -385,6 +394,53 @@ async def test_press_as_a_starting_switch_drops_out(
 
     assert switch_calls == []
     assert transmitter.buttons == []
+
+
+async def test_press_right_after_the_power_went_off_again(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_calls: list[ServiceCall],
+    remote: Remote,
+) -> None:
+    """Test that a fan that lost power isn't still taken as starting."""
+    await setup_integration()
+    hass.states.async_set(SWITCH, "on")
+    hass.states.async_set(SWITCH, "off")
+    await hass.async_block_till_done()
+
+    await remote.press(Button.LIGHT, after=0.2)
+
+    assert len(switch_calls) == 1
+
+
+async def test_press_again_before_the_first_is_done(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_calls: list[ServiceCall],
+    transmitter: Transmitter,
+    rf_receiver: MockRadioFrequencyReceiverEntity,
+    remote: Remote,
+) -> None:
+    """Test a second power press while the fan starts for the first."""
+    await setup_integration()
+
+    async def turn_on(call: ServiceCall) -> None:
+        switch_calls.append(call)
+
+    # A switch that reports on a while after it was asked
+    hass.services.async_register("switch", "turn_on", turn_on)
+    rf_receiver._handle_received_signal(signal(Button.POWER))
+    await hass.async_block_till_done()
+    remote.wait(2)
+    hass.states.async_set(SWITCH, "on")
+
+    await remote.press(Button.POWER, after=0.5)
+
+    assert transmitter.buttons == [Button.LIGHT, Button.POWER]
+    assert state(hass, FAN).state == STATE_ON
+    assert state(hass, LIGHT).state == STATE_OFF
 
 
 async def test_own_press_heard_after_the_power_went_off(

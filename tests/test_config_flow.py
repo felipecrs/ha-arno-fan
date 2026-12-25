@@ -40,7 +40,6 @@ def no_delays() -> Generator[None]:
     with (
         patch("custom_components.arno_fan.config_flow.TEST_GAP", 0),
         patch("custom_components.arno_fan.config_flow.TEST_POWER_ON_DELAY", 0),
-        patch("custom_components.arno_fan.config_flow.ECHO_WINDOW", 0),
     ):
         yield
 
@@ -171,6 +170,13 @@ async def test_power_switch_is_turned_on_for_the_test(
     assert state.state == "off"
 
 
+@pytest.mark.parametrize(
+    ("entities", "turned_on"),
+    [
+        pytest.param({CONF_POWER_SWITCH: SWITCH}, 1, id="switch_kept"),
+        pytest.param({}, 0, id="switch_removed"),
+    ],
+)
 @pytest.mark.usefixtures("with_switch", "with_receiver")
 async def test_a_late_echo_of_the_test_leaves_the_power_off(
     hass: HomeAssistant,
@@ -178,8 +184,10 @@ async def test_a_late_echo_of_the_test_leaves_the_power_off(
     rf_entity: MockRadioFrequencyEntity,
     rf_receiver: MockRadioFrequencyReceiverEntity,
     switch_calls: list[ServiceCall],
+    entities: dict[str, str],
+    turned_on: int,
 ) -> None:
-    """Test that hearing the test late doesn't turn the power on again."""
+    """Test that hearing the test late doesn't turn the power on."""
     entry = await setup_integration()
     send = rf_entity.async_send_command
 
@@ -190,14 +198,12 @@ async def test_a_late_echo_of_the_test_leaves_the_power_off(
         )
 
     rf_entity.async_send_command = send_and_hear_late  # type: ignore[method-assign]
-    with patch("custom_components.arno_fan.config_flow.ECHO_WINDOW", 0.1):
-        result = await entry.start_reconfigure_flow(hass)
-        result = await pick(hass, result, **{CONF_POWER_SWITCH: SWITCH})
-        await set_levers(hass, result)
+    result = await entry.start_reconfigure_flow(hass)
+    await set_levers(hass, await pick(hass, result, **entities))
     await asyncio.sleep(0.1)
     await hass.async_block_till_done(wait_background_tasks=True)
 
-    assert len(switch_calls) == 1
+    assert len(switch_calls) == turned_on
     state = hass.states.get(SWITCH)
     assert state is not None
     assert state.state == "off"

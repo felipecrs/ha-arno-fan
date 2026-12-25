@@ -19,7 +19,7 @@ from rf_protocols import RadioFrequencyCommand
 
 from homeassistant.components.fan import DIRECTION_FORWARD, DIRECTION_REVERSE
 from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_ON, STATE_OFF, STATE_ON
 from homeassistant.core import (
     CALLBACK_TYPE,
@@ -575,9 +575,18 @@ class ArnoFanController:
         # A fan without power, or still starting, doesn't take the press
         booting = now < self._booted_at
         if booting or self.powered is False:
-            # A switch that is unavailable can't be turned on
-            if self.power_switch and self.hass.states.is_state(
-                self.power_switch, STATE_ON if booting else STATE_OFF
+            # A switch that is unavailable can't be turned on. The test of a
+            # reconfiguration sends presses the receiver takes for the remote's
+            if (
+                self.power_switch
+                and self.hass.states.is_state(
+                    self.power_switch, STATE_ON if booting else STATE_OFF
+                )
+                and not any(
+                    self.config_entry.async_get_active_flows(
+                        self.hass, {SOURCE_RECONFIGURE}
+                    )
+                )
             ):
                 self._async_do_for_fan(button, send)
             return True
