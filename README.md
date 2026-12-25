@@ -102,7 +102,8 @@ To change the transmitter, receiver, power switch, or remote code, or after rena
   - The sleep and timer buttons do nothing while the fan is off.
 - Home Assistant can't tell what the fan is really doing. A press that gets lost, or a press on the remote that no receiver hears, leaves Home Assistant out of step. Turning the power switch off and on brings them back in step.
 - Home Assistant only knows that the fan lost power when the power switch turns off or becomes unavailable.
-- A receiver only hears the remote while it listens. BroadSniff listens only during a capture window of 60 seconds at most. To follow the remote all the time, use a receiver that always listens, such as an ESPHome board with [IR/RF Proxy](https://esphome.io/components/ir_rf_proxy/).
+- A receiver only hears the remote while it listens. BroadSniff listens during a capture window, which closes after at most 60 seconds without a press. To follow the remote all the time, use a receiver that always listens, such as an ESPHome board with [IR/RF Proxy](https://esphome.io/components/ir_rf_proxy/).
+- For a second after the power comes on, the fan counts as still starting. A press on the remote then can turn the light or the fan on, and does nothing else.
 - Signals that arrive right after Home Assistant sends the same button are taken as its own echo.
 - Presses on the remote while the fan is off don't change the speed or direction.
 - Presses of the same button on the remote less than a second apart count as one, so that a held button counts once.
