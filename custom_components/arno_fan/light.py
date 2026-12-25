@@ -61,4 +61,4 @@ class ArnoFanLight(ArnoFanEntity, LightEntity):
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the light off."""
-        await self._controller.async_turn_light_off(self._send_command)
+        await self._controller.async_turn_light_off(self._send_command, self._context)

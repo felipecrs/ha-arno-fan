@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
+from homeassistant.components.fan import DIRECTION_FORWARD, DIRECTION_REVERSE
+
 
 class ArnoFanButton(StrEnum):
     """A button of the remote."""
@@ -49,6 +51,17 @@ class FanModel:
     # Nothing is sent while the direction inverts
     direction_block: float
 
+    # Through its power alone, as for a lost remote. A cut of reset_time starts
+    # over, with the light lit and the motor stopped. Then each burst of cuts,
+    # flick_time off and as long on, moves a step on
+    reset_time: float
+    first_burst_delay: float
+    flick_time: float
+    burst_flicks: int
+    burst_gap: float
+    # The light and the direction the motor runs with after 1, 2, ... bursts
+    burst_states: tuple[tuple[bool, str], ...]
+
     def remote_id(self, levers_up: Iterable[int] = ()) -> int:
         """Return the ID of a remote from the numbers of its levers that are up."""
         # Lever 1 is the highest bit, and a lever that is up sends a 0
@@ -87,4 +100,16 @@ ULTIMATE_VX10: Final = FanModel(
     # An estimate, not a measured time
     restart_delay=10,
     direction_block=25,
+    reset_time=3,
+    first_burst_delay=1.5,
+    flick_time=0.6,
+    burst_flicks=3,
+    # Not measured: the fan was only seen to take bursts tens of seconds apart
+    burst_gap=10,
+    burst_states=(
+        (True, DIRECTION_FORWARD),
+        (False, DIRECTION_FORWARD),
+        (False, DIRECTION_REVERSE),
+        (True, DIRECTION_REVERSE),
+    ),
 )

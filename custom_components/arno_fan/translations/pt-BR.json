@@ -50,7 +50,7 @@
           "transmitter": "Transmissor de radiofrequência"
         },
         "data_description": {
-          "power_switch": "Um interruptor que corta toda a energia do ventilador.",
+          "power_switch": "Um interruptor que corta toda a energia do ventilador. Enquanto o transmissor está indisponível, o Home Assistant o desliga e liga para controlar o ventilador.",
           "receiver": "Um receptor que escuta o controle do ventilador, para que o Home Assistant acompanhe os toques.",
           "transmitter": "O transmissor que envia os comandos ao ventilador."
         },
@@ -88,7 +88,7 @@
           "transmitter": "Transmissor de radiofrequência"
         },
         "data_description": {
-          "power_switch": "Um interruptor que corta toda a energia do ventilador.",
+          "power_switch": "Um interruptor que corta toda a energia do ventilador. Enquanto o transmissor está indisponível, o Home Assistant o desliga e liga para controlar o ventilador.",
           "receiver": "Um receptor que escuta o controle do ventilador, para que o Home Assistant acompanhe os toques.",
           "transmitter": "O transmissor que envia os comandos ao ventilador."
         },
@@ -147,6 +147,15 @@
   "exceptions": {
     "power_switch_not_on": {
       "message": "O interruptor de energia {entity_id} não ligou."
+    },
+    "needs_transmitter": {
+      "message": "O transmissor {entity_id} está indisponível. Só pelo interruptor de energia, o ventilador funciona apenas na velocidade máxima, sem o modo dormir nem o temporizador."
+    },
+    "power_switch_changed": {
+      "message": "O controle do ventilador pelo interruptor de energia {entity_id} foi interrompido."
+    },
+    "power_switch_silent": {
+      "message": "O interruptor de energia {entity_id} não informou que mudou."
     }
   },
   "selector": {

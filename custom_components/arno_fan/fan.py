@@ -136,7 +136,7 @@ class ArnoFanMotor(ArnoFanEntity, FanEntity):
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the fan off."""
-        await self._controller.async_turn_fan_off(self._send_command)
+        await self._controller.async_turn_fan_off(self._send_command, self._context)
 
     @override
     async def async_set_preset_mode(self, preset_mode: str) -> None:

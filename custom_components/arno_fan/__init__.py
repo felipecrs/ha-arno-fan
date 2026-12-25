@@ -4,7 +4,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_POWER_SWITCH, CONF_REMOTE_ID
+from .const import CONF_POWER_SWITCH, CONF_REMOTE_ID, CONF_TRANSMITTER
 from .controller import ArnoFanController
 from .models import ULTIMATE_VX10
 
@@ -25,6 +25,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ArnoFanConfigEntry) -> N
         entry,
         model=ULTIMATE_VX10,
         remote_id=entry.data[CONF_REMOTE_ID],
+        transmitter=entry.data[CONF_TRANSMITTER],
         power_switch=entry.data.get(CONF_POWER_SWITCH),
     )
     entry.async_on_unload(controller.async_start())

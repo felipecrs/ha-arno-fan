@@ -3,10 +3,12 @@
 The remote only has toggles and steps, apart from the sleep button, and the fan
 reports nothing back. The integration keeps what the fan should be doing and
 sends the presses that take it there, one at a time and no faster than the fan
-accepts them.
+accepts them. While the transmitter is unavailable, it switches the fan's power
+instead.
 """
 
 import asyncio
+from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timedelta
@@ -20,7 +22,14 @@ from rf_protocols import RadioFrequencyCommand
 from homeassistant.components.fan import DIRECTION_FORWARD, DIRECTION_REVERSE
 from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_ON, STATE_OFF, STATE_ON
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import (
     CALLBACK_TYPE,
     Context,
@@ -29,7 +38,7 @@ from homeassistant.core import (
     HomeAssistant,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_point_in_utc_time,
@@ -46,7 +55,7 @@ _LOGGER = logging.getLogger(__name__)
 # The sleep mode is a step of its own, below speed 1
 SLEEP_LEVEL = 0
 
-# How long to wait for the power switch to report it is on
+# How long to wait for the power switch to report what it was asked
 POWER_TIMEOUT = 10
 # A switch unavailable for this long counts as a power cut
 UNAVAILABLE_GRACE = 3
@@ -76,6 +85,7 @@ class ArnoFanController:
         *,
         model: FanModel,
         remote_id: int,
+        transmitter: str,
         power_switch: str | None,
     ) -> None:
         """Initialize the controller."""
@@ -83,6 +93,7 @@ class ArnoFanController:
         self.config_entry = config_entry
         self.model = model
         self.remote_id = remote_id
+        self.transmitter = transmitter
         self.power_switch = power_switch
 
         # None while the power switch hasn't reported a state yet
@@ -112,6 +123,14 @@ class ArnoFanController:
         self._power_cuts = 0
         self._stopped = False
         self._powered_event = asyncio.Event()
+        # When the power switch last turned off
+        self._off_since = -math.inf
+        # Set while the integration switches the power to control the fan, with
+        # the states the switch is still to report for it
+        self._switching = False
+        self._expected: deque[str] = deque()
+        # Times someone else switched the power in the middle of that
+        self._interruptions = 0
         self._cancel_unavailable: CALLBACK_TYPE | None = None
         self._listeners: list[CALLBACK_TYPE] = []
 
@@ -127,6 +146,7 @@ class ArnoFanController:
         if self.power_switch is not None:
             if self.hass.states.is_state(self.power_switch, STATE_OFF):
                 self._async_unpowered()
+                self._off_since = _now()
             elif self.hass.states.is_state(self.power_switch, STATE_ON):
                 self.powered = True
             unsubscribe = async_track_state_change_event(
@@ -226,8 +246,30 @@ class ArnoFanController:
 
     @callback
     def _async_switch_changed(self, event: Event[EventStateChangedData]) -> None:
+        old_state = event.data["old_state"]
         new_state = event.data["new_state"]
-        match new_state.state if new_state else None:
+        was = old_state.state if old_state else None
+        state = new_state.state if new_state else None
+        if state == STATE_OFF and was != state:
+            self._off_since = _now()
+        if self._switching and state in (STATE_ON, STATE_OFF):
+            ours = bool(self._expected) and state == self._expected[0] and was != state
+            # An attribute that changed, or a switch that comes back, switched nothing
+            if ours or was in (state, STATE_UNAVAILABLE):
+                if ours:
+                    self._expected.popleft()
+                    # Power that comes back after the reset lights the fan
+                    if state == STATE_ON:
+                        self._async_powered()
+                self._async_cancel_unavailable()
+                self._async_notify()
+                return
+            # Someone else switched the power: that ends the switching, and
+            # drops the commands that wait for it
+            self._switching = False
+            self._interruptions += 1
+            self._async_unpowered()
+        match state:
             case "on":
                 self._async_cancel_unavailable()
                 self._async_powered()
@@ -264,8 +306,10 @@ class ArnoFanController:
         self._powered_event.set()
 
     @callback
-    def _async_unpowered(self) -> None:
-        self._power_cuts += 1
+    def _async_unpowered(self, *, cut: bool = True) -> None:
+        # A cut from outside drops the commands that wait, our own don't
+        if cut:
+            self._power_cuts += 1
         self.powered = False
         self.light_on = False
         self.fan_on = False
@@ -296,12 +340,191 @@ class ArnoFanController:
             async with asyncio.timeout(POWER_TIMEOUT):
                 await self._powered_event.wait()
         except TimeoutError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="power_switch_not_on",
-                translation_placeholders={"entity_id": self.power_switch},
-            ) from err
+            raise self._error("power_switch_not_on", self.power_switch) from err
         return was_off
+
+    def _error(
+        self,
+        key: str,
+        entity_id: str | None,
+        error: type[HomeAssistantError] = HomeAssistantError,
+    ) -> HomeAssistantError:
+        """Return an error about an entity the fan is controlled with."""
+        return error(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={"entity_id": str(entity_id)},
+        )
+
+    def _needs_transmitter(self) -> HomeAssistantError:
+        return self._error(
+            "needs_transmitter", self.transmitter, ServiceValidationError
+        )
+
+    # Through the power switch alone
+
+    @property
+    def _by_power(self) -> bool:
+        """Return whether the fan is to be controlled through its power switch."""
+        # A transmitter that doesn't exist is a wrong setting, not one to work around
+        return self.power_switch is not None and self.hass.states.is_state(
+            self.transmitter, STATE_UNAVAILABLE
+        )
+
+    async def _async_by_power(
+        self,
+        context: Context | None,
+        *,
+        light: bool | None = None,
+        fan: bool | None = None,
+        direction: str | None = None,
+    ) -> None:
+        """Take the fan to a state by switching its power, at full speed.
+
+        What isn't given stays as it is.
+        """
+        light = self.light_on if light is None else light
+        fan = self.fan_on if fan is None else fan
+        direction = direction or self.direction
+        states = self.model.burst_states
+        sequence = self.hass.async_create_task(
+            self._async_switch_power(
+                context,
+                end_on=light or fan,
+                steps=states[: states.index((light, direction)) + 1] if fan else (),
+            ),
+            f"{DOMAIN} power switching",
+        )
+        try:
+            await asyncio.shield(sequence)
+        except asyncio.CancelledError:
+            # Stopping halfway could leave the fan without power or in a state
+            # nothing knows, so what has started is carried out
+            await asyncio.wait([sequence])
+            raise
+
+    async def _async_switch_power(
+        self,
+        context: Context | None,
+        *,
+        end_on: bool,
+        steps: tuple[tuple[bool, str], ...],
+    ) -> None:
+        """Cut the power, and then reset the fan and move it on a step at a time.
+
+        A long cut resets the fan, and each burst of short cuts after that moves
+        it a step on.
+        """
+        model = self.model
+        switch = str(self.power_switch)
+        self._switching = True
+        self._expected.clear()
+        finished = False
+        try:
+            await self._async_switch(switch, on=False, context=context)
+            await self._async_reported(switch)
+            self._async_unpowered(cut=False)
+            self._async_notify()
+            if end_on:
+                await self._async_pause(self._off_since + model.reset_time - _now())
+                await self._async_switch(switch, on=True, context=context)
+                await self._async_reported(switch)
+                pause = model.first_burst_delay
+                for light, direction in steps:
+                    await self._async_pause(pause)
+                    # Off and on in turn, the same time apart
+                    for index in range(2 * model.burst_flicks):
+                        if index:
+                            await self._async_pause(model.flick_time)
+                        await self._async_switch(
+                            switch, on=bool(index % 2), context=context
+                        )
+                    self._async_took_burst(light, direction)
+                    pause = model.burst_gap
+                await self._async_reported(switch)
+            finished = True
+        finally:
+            # Switching that someone else ended is left as they set it
+            abandoned = self._switching and not finished and end_on
+            self._switching = False
+            if abandoned:
+                await self._async_restore_power(switch, context)
+
+    async def _async_switch(
+        self, switch: str, *, on: bool, context: Context | None
+    ) -> None:
+        """Turn the power switch on or off, if it isn't going to be already."""
+        self._async_check_switching()
+        state = STATE_ON if on else STATE_OFF
+        # It may not have reported what was asked of it last
+        if (
+            self._expected[-1] == state
+            if self._expected
+            else self.hass.states.is_state(switch, state)
+        ):
+            return
+        self._expected.append(state)
+        await self.hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON if on else SERVICE_TURN_OFF,
+            {ATTR_ENTITY_ID: switch},
+            blocking=True,
+            context=context,
+        )
+        self._async_check_switching()
+
+    async def _async_pause(self, seconds: float) -> None:
+        """Wait while switching the power, unless something ends that."""
+        until = _now() + seconds
+        while True:
+            self._async_check_switching()
+            if (delay := until - _now()) <= 0:
+                return
+            await _sleep(min(delay, 1))
+
+    @callback
+    def _async_check_switching(self) -> None:
+        if (
+            not self._switching
+            or self._stopped
+            or self.hass.states.is_state(str(self.power_switch), STATE_UNAVAILABLE)
+        ):
+            raise self._error("power_switch_changed", self.power_switch)
+
+    async def _async_reported(self, switch: str) -> None:
+        """Wait for the power switch to report all that was asked of it."""
+        until = _now() + POWER_TIMEOUT
+        while self._expected:
+            if _now() >= until:
+                raise self._error("power_switch_silent", switch)
+            await self._async_pause(0.1)
+
+    @callback
+    def _async_took_burst(self, light: bool, direction: str) -> None:
+        """Record what a burst of cuts left the fan doing."""
+        self.light_on, self.fan_on, self.direction = light, True, direction
+        self._ready_at = _now() + self.model.turn_on_delay
+        if direction == DIRECTION_REVERSE:
+            self._inverting_until = _now() + self.model.direction_block
+        self._async_notify()
+
+    async def _async_restore_power(self, switch: str, context: Context | None) -> None:
+        """Turn the power back on after switching that stopped halfway."""
+        # A cut made long enough to start the fan over. A switch that dropped out
+        # may have come back meanwhile, on or off
+        await _sleep(self.model.reset_time)
+        if self.hass.states.is_state(switch, STATE_OFF):
+            self._async_unpowered(cut=False)
+            self._async_notify()
+        elif STATE_OFF not in self._expected:
+            return
+        await self.hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: switch},
+            blocking=True,
+            context=context,
+        )
 
     # Sending
 
@@ -335,15 +558,19 @@ class ArnoFanController:
         A command that turns the fan on waits for a coasting one without the
         lock, so that the light doesn't wait with it.
 
-        Yield False if the command is to be dropped: the entry was unloaded, or
-        power was cut since it was given, and it must not turn it back on.
+        Yield False if the command is to be dropped: the entry was unloaded,
+        power was cut since it was given, and it must not turn it back on, or
+        someone switched the power while the integration did.
         """
         power_cuts = self._power_cuts
+        interruptions = self._interruptions
         async with self._fan_lock if fan else nullcontext():
             while True:
                 async with self._lock:
-                    dropped = self._stopped or (
-                        self.powered is False and power_cuts != self._power_cuts
+                    dropped = (
+                        self._stopped
+                        or interruptions != self._interruptions
+                        or (self.powered is False and power_cuts != self._power_cuts)
                     )
                     if dropped or not (turns_on and self._coast_hold()):
                         yield not dropped
@@ -415,14 +642,26 @@ class ArnoFanController:
     ) -> None:
         """Turn the light on."""
         async with self._async_turn() as go:
+            if not go:
+                return
+            if self._by_power:
+                if not self.light_on:
+                    await self._async_by_power(context, light=True)
             # Powering the fan up lights it
-            if go and not await self._async_power_on(context):
+            elif not await self._async_power_on(context):
                 await self._async_set_light(send, on=True)
 
-    async def async_turn_light_off(self, send: SendCommand) -> None:
+    async def async_turn_light_off(
+        self, send: SendCommand, context: Context | None
+    ) -> None:
         """Turn the light off."""
-        async with self._lock:
-            await self._async_set_light(send, on=False)
+        async with self._async_turn() as go:
+            if not go:
+                return
+            if not self._by_power:
+                await self._async_set_light(send, on=False)
+            elif self.light_on:
+                await self._async_by_power(context, light=False)
 
     async def async_turn_fan_on(
         self, send: SendCommand, context: Context | None, level: int | None = None
@@ -430,7 +669,7 @@ class ArnoFanController:
         """Turn the fan on, at a speed level if one is given."""
         async with self._async_turn(fan=True, turns_on=True) as go:
             if go:
-                await self._async_run_fan(send, context, level)
+                await self._async_run(send, context, level)
 
     async def async_adjust_fan_speed(
         self,
@@ -448,17 +687,34 @@ class ArnoFanController:
                 return
             level = new_level(self.level)
             if level < 1:
-                await self._async_stop_fan(send)
+                await self._async_stop(send, context)
             else:
-                await self._async_run_fan(
-                    send, context, min(level, self.model.speed_count)
-                )
+                await self._async_run(send, context, min(level, self.model.speed_count))
 
-    async def async_turn_fan_off(self, send: SendCommand) -> None:
+    async def async_turn_fan_off(
+        self, send: SendCommand, context: Context | None
+    ) -> None:
         """Turn the fan off."""
         async with self._async_turn(fan=True) as go:
             if go:
-                await self._async_stop_fan(send)
+                await self._async_stop(send, context)
+
+    async def _async_run(
+        self, send: SendCommand, context: Context | None, level: int | None
+    ) -> None:
+        if not self._by_power:
+            await self._async_run_fan(send, context, level)
+            return
+        if level is not None and level < self.model.speed_count:
+            raise self._needs_transmitter()
+        if not self.fan_on or level not in (None, self.level):
+            await self._async_by_power(context, fan=True)
+
+    async def _async_stop(self, send: SendCommand, context: Context | None) -> None:
+        if not self._by_power:
+            await self._async_stop_fan(send)
+        elif self.fan_on:
+            await self._async_by_power(context, fan=False)
 
     async def _async_run_fan(
         self, send: SendCommand, context: Context | None, level: int | None
@@ -478,7 +734,13 @@ class ArnoFanController:
     ) -> None:
         """Set the direction, turning the fan on first."""
         async with self._async_turn(fan=True, turns_on=True) as go:
-            if not go or not await self._async_ensure_fan_on(send, context):
+            if not go:
+                return
+            if self._by_power:
+                if not self.fan_on or self.direction != direction:
+                    await self._async_by_power(context, fan=True, direction=direction)
+                return
+            if not await self._async_ensure_fan_on(send, context):
                 return
             if await self._async_press(
                 ArnoFanButton.DIRECTION,
@@ -496,7 +758,11 @@ class ArnoFanController:
     ) -> None:
         """Turn the fan on in its sleep mode."""
         async with self._async_turn(fan=True, turns_on=True) as go:
-            if go and await self._async_ensure_fan_on(send, context):
+            if not go:
+                return
+            if self._by_power:
+                raise self._needs_transmitter()
+            if await self._async_ensure_fan_on(send, context):
                 await self._async_start_sleep(send)
 
     async def async_set_timer(
@@ -504,8 +770,14 @@ class ArnoFanController:
     ) -> None:
         """Press the timer button until the fan's timer is at a number of hours."""
         async with self._async_turn(fan=True, turns_on=bool(hours)) as go:
+            if not go:
+                return
+            if self._by_power:
+                if hours != self.timer_hours:
+                    raise self._needs_transmitter()
+                return
             # Dropping the timer doesn't turn a stopped fan on
-            if not go or (hours and not await self._async_ensure_fan_on(send, context)):
+            if hours and not await self._async_ensure_fan_on(send, context):
                 return
             while self._can_send and self.fan_on and self.timer_hours != hours:
                 if (

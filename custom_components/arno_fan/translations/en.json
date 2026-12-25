@@ -50,7 +50,7 @@
           "transmitter": "Radio frequency transmitter"
         },
         "data_description": {
-          "power_switch": "A switch that cuts all power to the fan.",
+          "power_switch": "A switch that cuts all power to the fan. While the transmitter is unavailable, Home Assistant switches it off and on to control the fan.",
           "receiver": "A receiver that hears the fan's remote, so presses on it update Home Assistant.",
           "transmitter": "The transmitter that sends the commands to the fan."
         },
@@ -88,7 +88,7 @@
           "transmitter": "Radio frequency transmitter"
         },
         "data_description": {
-          "power_switch": "A switch that cuts all power to the fan.",
+          "power_switch": "A switch that cuts all power to the fan. While the transmitter is unavailable, Home Assistant switches it off and on to control the fan.",
           "receiver": "A receiver that hears the fan's remote, so presses on it update Home Assistant.",
           "transmitter": "The transmitter that sends the commands to the fan."
         },
@@ -147,6 +147,15 @@
   "exceptions": {
     "power_switch_not_on": {
       "message": "The power switch {entity_id} did not turn on."
+    },
+    "needs_transmitter": {
+      "message": "The transmitter {entity_id} is unavailable. Through its power switch alone, the fan only runs at full speed, without the sleep mode or the timer."
+    },
+    "power_switch_changed": {
+      "message": "Controlling the fan through the power switch {entity_id} was interrupted."
+    },
+    "power_switch_silent": {
+      "message": "The power switch {entity_id} did not report that it switched."
     }
   },
   "selector": {
