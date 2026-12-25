@@ -22,6 +22,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ArnoFanConfigEntry) -> N
     """Set up Arno Fan from a config entry."""
     controller = ArnoFanController(
         hass,
+        entry,
         model=ULTIMATE_VX10,
         remote_id=entry.data[CONF_REMOTE_ID],
         power_switch=entry.data.get(CONF_POWER_SWITCH),

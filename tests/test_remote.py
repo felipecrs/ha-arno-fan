@@ -38,7 +38,7 @@ class Remote:
         """Press a button some seconds after whatever happened last."""
         self._clock.now += after
         self._receiver._handle_received_signal(signal(button, remote_id))
-        await self._receiver.hass.async_block_till_done()
+        await self._receiver.hass.async_block_till_done(wait_background_tasks=True)
 
 
 @pytest.fixture
@@ -360,6 +360,75 @@ async def test_press_while_the_fan_starts(
 
     assert transmitter.buttons == sent
     assert state(hass, entity_id).state == STATE_ON
+
+    # Once it has started, the fan takes the presses again
+    await remote.press(button)
+    assert state(hass, entity_id).state == STATE_OFF
+
+
+async def test_press_as_a_starting_switch_drops_out(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_calls: list[ServiceCall],
+    transmitter: Transmitter,
+    remote: Remote,
+) -> None:
+    """Test that an unavailable switch isn't asked to turn on."""
+    await setup_integration()
+    hass.states.async_set(SWITCH, "on")
+    hass.states.async_set(SWITCH, STATE_UNAVAILABLE)
+    await hass.async_block_till_done()
+
+    await remote.press(Button.LIGHT, after=0.2)
+    await remote.press(Button.POWER, after=0.2)
+
+    assert switch_calls == []
+    assert transmitter.buttons == []
+
+
+async def test_own_press_heard_after_the_power_went_off(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    switch_calls: list[ServiceCall],
+    transmitter: Transmitter,
+    remote: Remote,
+) -> None:
+    """Test that an echo of what was sent doesn't turn the power on."""
+    await setup_integration()
+    hass.states.async_set(SWITCH, "on")
+    await hass.async_block_till_done()
+    await call(hass, LIGHT, "turn_off")
+    hass.states.async_set(SWITCH, "off")
+    await hass.async_block_till_done()
+
+    await remote.press(Button.LIGHT, after=1)
+
+    assert switch_calls == []
+    assert transmitter.buttons == [Button.LIGHT]
+
+
+async def test_power_switch_that_does_not_come_on(
+    hass: HomeAssistant,
+    with_switch: None,
+    setup_integration: Callable[[], Any],
+    remote: Remote,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that a press that can't be followed through is logged."""
+    await setup_integration()
+
+    async def ignore(_: ServiceCall) -> None:
+        pass
+
+    hass.services.async_register("switch", "turn_on", ignore)
+    monkeypatch.setattr("custom_components.arno_fan.controller.POWER_TIMEOUT", 0.01)
+
+    await remote.press(Button.LIGHT)
+
+    assert "Could not do what the remote asked" in caplog.text
 
 
 async def test_receiver_unavailable(

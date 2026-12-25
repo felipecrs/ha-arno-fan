@@ -12,6 +12,7 @@ from pytest_homeassistant.components.radio_frequency.common import (
     MockRadioFrequencyReceiverEntity,
 )
 
+from custom_components.arno_fan.command import ArnoFanCommand
 from custom_components.arno_fan.const import (
     CONF_LEVERS,
     CONF_POWER_SWITCH,
@@ -39,6 +40,7 @@ def no_delays() -> Generator[None]:
     with (
         patch("custom_components.arno_fan.config_flow.TEST_GAP", 0),
         patch("custom_components.arno_fan.config_flow.TEST_POWER_ON_DELAY", 0),
+        patch("custom_components.arno_fan.config_flow.ECHO_WINDOW", 0),
     ):
         yield
 
@@ -164,6 +166,38 @@ async def test_power_switch_is_turned_on_for_the_test(
     assert len(switch_calls) == 1
     assert transmitter.buttons == [Button.LIGHT, Button.LIGHT]
     # Off again, so that the integration starts out knowing the fan's state
+    state = hass.states.get(SWITCH)
+    assert state is not None
+    assert state.state == "off"
+
+
+@pytest.mark.usefixtures("with_switch", "with_receiver")
+async def test_a_late_echo_of_the_test_leaves_the_power_off(
+    hass: HomeAssistant,
+    setup_integration: Callable[[], Any],
+    rf_entity: MockRadioFrequencyEntity,
+    rf_receiver: MockRadioFrequencyReceiverEntity,
+    switch_calls: list[ServiceCall],
+) -> None:
+    """Test that hearing the test late doesn't turn the power on again."""
+    entry = await setup_integration()
+    send = rf_entity.async_send_command
+
+    async def send_and_hear_late(command: ArnoFanCommand) -> None:
+        await send(command)
+        hass.loop.call_later(
+            0.05, rf_receiver._handle_received_signal, signal(Button.LIGHT)
+        )
+
+    rf_entity.async_send_command = send_and_hear_late  # type: ignore[method-assign]
+    with patch("custom_components.arno_fan.config_flow.ECHO_WINDOW", 0.1):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await pick(hass, result, **{CONF_POWER_SWITCH: SWITCH})
+        await set_levers(hass, result)
+    await asyncio.sleep(0.1)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert len(switch_calls) == 1
     state = hass.states.get(SWITCH)
     assert state is not None
     assert state.state == "off"

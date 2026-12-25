@@ -40,6 +40,7 @@ from .const import (
     FREQUENCY,
     MODULATION,
 )
+from .controller import ECHO_WINDOW
 from .models import ULTIMATE_VX10, ArnoFanButton
 
 # Seconds between the two presses of the test
@@ -265,6 +266,9 @@ class ArnoFanConfigFlow(ConfigFlow, domain=DOMAIN):
         finally:
             # Powering up lit the light, which the integration wouldn't know
             if power_up:
+                # A receiver that hears the test only once the power is off
+                # takes it for the remote, and turns the power on again
+                await asyncio.sleep(ECHO_WINDOW)
                 await self._async_call_switch(SERVICE_TURN_OFF)
 
     async def _async_call_switch(self, service: str) -> None:

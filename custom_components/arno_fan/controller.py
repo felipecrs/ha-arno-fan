@@ -7,16 +7,19 @@ accepts them.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timedelta
+import logging
 import math
 import time
+from typing import Any
 
 from rf_protocols import RadioFrequencyCommand
 
 from homeassistant.components.fan import DIRECTION_FORWARD, DIRECTION_REVERSE
 from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_ON, STATE_OFF, STATE_ON
 from homeassistant.core import (
     CALLBACK_TYPE,
@@ -37,6 +40,8 @@ from homeassistant.util import dt as dt_util
 from .command import ArnoFanCommand
 from .const import DOMAIN
 from .models import ArnoFanButton, FanModel
+
+_LOGGER = logging.getLogger(__name__)
 
 # The sleep mode is a step of its own, below speed 1
 SLEEP_LEVEL = 0
@@ -67,6 +72,7 @@ class ArnoFanController:
     def __init__(
         self,
         hass: HomeAssistant,
+        config_entry: ConfigEntry,
         *,
         model: FanModel,
         remote_id: int,
@@ -74,6 +80,7 @@ class ArnoFanController:
     ) -> None:
         """Initialize the controller."""
         self.hass = hass
+        self.config_entry = config_entry
         self.model = model
         self.remote_id = remote_id
         self.power_switch = power_switch
@@ -569,9 +576,8 @@ class ArnoFanController:
         booting = now < self._booted_at
         if booting or self.powered is False:
             # A switch that is unavailable can't be turned on
-            if booting or (
-                self.power_switch
-                and self.hass.states.is_state(self.power_switch, STATE_OFF)
+            if self.power_switch and self.hass.states.is_state(
+                self.power_switch, STATE_ON if booting else STATE_OFF
             ):
                 self._async_do_for_fan(button, send)
             return True
@@ -618,4 +624,13 @@ class ArnoFanController:
                 command = self.async_turn_fan_on(send, None)
             case _:
                 return
-        self.hass.async_create_task(command)
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_log_failure(command), f"{DOMAIN} {button} press"
+        )
+
+    async def _async_log_failure(self, command: Coroutine[Any, Any, None]) -> None:
+        """Run a command nobody waits for, and log why it failed."""
+        try:
+            await command
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not do what the remote asked: %s", err)
