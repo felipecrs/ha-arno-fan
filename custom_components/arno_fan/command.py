@@ -22,8 +22,9 @@ _ONE: Final = (-1370, 548)
 _ZERO: Final = (-365, 1553)
 _SYNC: Final = 3807
 _BITS: Final = 16
-# The remote sends 4 to 9 frames a press
-_FRAMES: Final = 6
+# The remote sends 4 to 9 frames for a short press, and the fan counts a long one
+# once. More frames only give the fan more chances to catch a weak signal
+_FRAMES: Final = 12
 
 
 class ArnoFanCommand(RadioFrequencyCommand):

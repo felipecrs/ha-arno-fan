@@ -54,5 +54,5 @@ def test_esphome_log(capsys: pytest.CaptureFixture[str]) -> None:
     main([colored, "100, -100", str(_TIMINGS)])
 
     assert capsys.readouterr().out == (
-        f"1: {_LIGHT}, 6 frames\n2: no frame of this protocol\n3: {_LIGHT}, 6 frames\n"
+        f"1: {_LIGHT}, 12 frames\n2: no frame of this protocol\n3: {_LIGHT}, 12 frames\n"
     )

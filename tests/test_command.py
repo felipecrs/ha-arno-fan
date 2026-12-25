@@ -98,7 +98,7 @@ def test_command() -> None:
 
     assert command.frequency == 433_920_000
     assert command.repeat_count == 0
-    assert len(timings) == 1 + 6 * _FRAME
+    assert len(timings) == 1 + 12 * _FRAME
     # Marks and spaces alternate, starting with a mark
     assert all((timing > 0) == (index % 2 == 0) for index, timing in enumerate(timings))
 
