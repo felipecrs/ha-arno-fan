@@ -27,6 +27,10 @@ _BITS: Final = 16
 _FRAMES: Final = 12
 
 
+# TODO: use the encoder of rf-protocols and remove this one once
+# https://github.com/home-assistant-libs/rf-protocols/pull/27 is merged and
+# released, and Home Assistant ships that release. Raise the minimum Home
+# Assistant version in hacs.json then
 class ArnoFanCommand(RadioFrequencyCommand):
     """One press of a button of the remote."""
 
